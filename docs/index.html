@@ -17,13 +17,12 @@
         <span>TGS-Planner</span>
       </a>
       <nav class="nav-links" aria-label="Primary navigation">
-        <a href="#abstract">Abstract</a>
+        <a href="#videos">Field trials</a>
         <a href="#method">Method</a>
-        <a href="#videos">Real-World Demos</a>
-        <a href="#benchmarks">Benchmarks</a>
-        <a href="#quickstart">Quick Start</a>
-        <a href="#bibtex">BibTeX</a>
-        <a href="#quickstart" class="nav-cta">Code &amp; Docs</a>
+        <a href="#benchmarks">Results</a>
+        <a href="#quickstart">Quick start</a>
+        <a href="#bibtex">Citation</a>
+        <a href="https://github.com/DXL-robotlab/TGS-Planner/tree/ros2" class="nav-cta">GitHub ↗</a>
       </nav>
     </div>
   </header>
@@ -32,12 +31,6 @@
   <section class="hero" id="top">
     <div class="container">
       <div class="hero-header">
-        <div class="venue-row">
-          <span class="pill pill-teal">Open-Source Release</span>
-          <span class="pill pill-slate">C++17 &middot; ROS 2 Humble / Jazzy &middot; Python</span>
-          <span class="pill pill-amber">Verified on Jetson Orin Nano &amp; Unitree Go2</span>
-        </div>
-
         <h1>
           <span class="accent">TGS-Planner</span>: Trajectory-Guided Surface Mapping and Planning for Ground Robot Navigation in Multi-Level Environments
         </h1>
@@ -55,27 +48,32 @@
           <sup>*</sup>Corresponding Author: <a href="mailto:sunxiao@whu.edu.cn">sunxiao@whu.edu.cn</a>
         </div>
 
-        <div class="action-bar">
-          <a class="btn btn-primary" href="#quickstart">
-            <span>&#128187;</span> Open-Source Code
-          </a>
-          <a class="btn btn-teal" href="#videos">
-            <span>&#9654;</span> Real-World Videos (13 Clips)
-          </a>
-          <a class="btn btn-outline" href="#method">
-            <span>&#128218;</span> Method Walkthrough
-          </a>
-          <a class="btn btn-outline" href="ROS_GUIDE.md">
-            <span>&#9881;</span> ROS 2 Guide
-          </a>
-          <a class="btn btn-outline" href="SLAM_GUIDE.md">
-            <span>&#128506;</span> SLAM Import Guide
-          </a>
-          <a class="btn btn-outline" href="#bibtex">
-            <span>&#128203;</span> BibTeX
-          </a>
-        </div>
       </div>
+
+      <figure class="trial-film" id="videos">
+        <video id="field-trials" controls playsinline preload="metadata" width="1920" height="1080"
+               poster="static/images/tgs-field-trials.jpg" aria-label="Seven Unitree Go2 field trials" aria-describedby="trial-note">
+          <source src="static/videos/tgs-field-trials.mp4" type="video/mp4" />
+          <a href="static/videos/tgs-field-trials.mp4">Download the field trials video</a>
+        </video>
+        <figcaption>
+          <strong>Unitree Go2 <span>·</span> 7 trials <span>·</span> 2:38</strong>
+          <label for="trial-chapter">Scene</label>
+          <select id="trial-chapter" aria-controls="field-trials">
+            <option value="0">00:00 &nbsp; Introduction</option>
+            <option value="7.500">00:08 &nbsp; Avoiding a box and climbing stairs</option>
+            <option value="30.783">00:31 &nbsp; Nighttime stair ascent</option>
+            <option value="60.183">01:00 &nbsp; Narrow ramp switchback</option>
+            <option value="77.483">01:17 &nbsp; Sloped path and stone steps</option>
+            <option value="93.600">01:34 &nbsp; Entering the passage</option>
+            <option value="112.350">01:52 &nbsp; Descending past parked cars</option>
+            <option value="131.483">02:11 &nbsp; Covered walkway and steps</option>
+          </select>
+          <a href="static/videos/tgs-field-trials.mp4" download>Download 1080p ↓</a>
+        </figcaption>
+      </figure>
+      <p class="trial-note" id="trial-note">Footage plays at 2× speed. Trials 1, 6 and 7 use data recorded during the run.
+        Trials 2–5 show offline reconstructions. Blue routes show offline plans.</p>
 
       <!-- Key Metrics Strip -->
       <div class="metrics-grid">
@@ -101,18 +99,6 @@
         </div>
       </div>
 
-      <!-- Teaser Figure -->
-      <figure class="figure-card">
-        <img src="static/images/fig1_teaser.png" alt="Overview of TGS-Planner hardware, bounded surface completion, online fusion, and real-world traversal" class="zoomable" />
-        <figcaption class="figure-caption">
-          <strong>Fig. 1. Overview of TGS-Planner.</strong>
-          (a) Onboard Unitree Go2 computing and sensing suite (8 GB Jetson Orin Nano + Livox Mid-360S),
-          (b) trajectory-guided bounded surface completion and boundary-centered cross-level routing across occluded stairs,
-          (c) drift-resilient prior&ndash;live traversability fusion distinguishing mapped steps from low obstacles and unmapped pits, and
-          (d) real-world two-floor surface reconstruction, 3D global route, and autonomous corridor-to-stairwell traversal.
-          <em>(Click any figure to zoom.)</em>
-        </figcaption>
-      </figure>
     </div>
   </section>
 
@@ -155,34 +141,34 @@
       <div class="section-head">
         <span class="section-eyebrow">Methodology</span>
         <h2>How TGS-Planner Works</h2>
-        <p>Explore the animated Section III surface-mapping walkthrough and detailed algorithmic diagrams.</p>
-      </div>
-
-      <!-- Animated Mapping Walkthrough Spotlight -->
-      <div class="spotlight-video">
-        <video controls playsinline preload="metadata" poster="static/videos/posters/tgs_sec3_mapping_walkthrough.jpg">
-          <source src="static/videos/tgs_sec3_mapping_walkthrough.mp4" type="video/mp4" />
-        </video>
-        <div class="spotlight-meta">
-          <div>
-            <strong>Section III Animated Walkthrough:</strong>
-            Real GrandTour <code>ARC-1</code> open-riser metal stairs 1D DP selection, tread refinement, void-safe bounded gap completion, and real Site A / M3ED outputs.
-          </div>
-          <span class="pill pill-teal">1080p · 36 s</span>
-        </div>
       </div>
 
       <!-- Interactive Architecture Tabs -->
       <div data-tab-group="method">
         <div class="tab-bar">
+          <button class="tab-btn" data-tab="hardware">Robot and sensors (Fig. 1)</button>
           <button class="tab-btn active" data-tab="overview">System Architecture (Fig. 2)</button>
           <button class="tab-btn" data-tab="mapping">1D DP &amp; Tread Refinement (Fig. 3)</button>
           <button class="tab-btn" data-tab="fusion">3-DoF Drift-Aligned Fusion (Fig. 4)</button>
         </div>
 
+        <div class="tab-panel" data-panel="hardware">
+          <figure class="figure-card">
+            <img src="static/images/fig1_teaser.png" alt="Overview of TGS-Planner hardware, bounded surface completion, online fusion, and real-world traversal" loading="lazy" class="zoomable" />
+            <figcaption class="figure-caption">
+              <strong>Fig. 1. Overview of TGS-Planner.</strong>
+              (a) Onboard Unitree Go2 computing and sensing suite (8 GB Jetson Orin Nano + Livox Mid-360S),
+              (b) trajectory-guided bounded surface completion and boundary-centered cross-level routing across occluded stairs,
+              (c) drift-resilient prior&ndash;live traversability fusion distinguishing mapped steps from low obstacles and unmapped pits, and
+              (d) real-world two-floor surface reconstruction, 3D global route, and autonomous corridor-to-stairwell traversal.
+              <em>(Click any figure to zoom.)</em>
+            </figcaption>
+          </figure>
+        </div>
+
         <div class="tab-panel active" data-panel="overview">
           <figure class="figure-card">
-            <img src="static/images/fig2_overview.png" alt="System overview of TGS-Planner" class="zoomable" />
+            <img src="static/images/fig2_overview.png" alt="System overview of TGS-Planner" loading="lazy" class="zoomable" />
             <figcaption class="figure-caption">
               <strong>Fig. 2. Offline&ndash;Online System Architecture.</strong>
               Offline, trajectory-guided surface mapping (Sec. IV) and boundary-aware global planning (Sec. V-A) construct the bounded multi-level surface map <strong>M</strong> = (<em>V</em>, <em>F</em>, <em>E</em>, <em>B</em>, &Pi;) and 3D reference route <strong>P</strong>. Online, drift-resilient prior&ndash;live fusion (Sec. V-B) aligns live LiDAR scans to <strong>P</strong> and separates traversable mapped steps from low protrusions and confirmed pits for downstream local execution.
@@ -192,7 +178,7 @@
 
         <div class="tab-panel" data-panel="mapping">
           <figure class="figure-card">
-            <img src="static/images/fig3_dp_profile.png" alt="Trajectory-guided 1D DP height selection and local surface reconstruction" class="zoomable" />
+            <img src="static/images/fig3_dp_profile.png" alt="Trajectory-guided 1D DP height selection and local surface reconstruction" loading="lazy" class="zoomable" />
             <figcaption class="figure-caption">
               <strong>Fig. 3. Trajectory-Guided Height Selection &amp; Surface Reconstruction.</strong>
               (a) Across open-riser stairs, 1D dynamic programming anchored at <em>k</em> = 1 prunes lower under-stair returns that exit the sensor band or exceed <em>H<sub>s</sub></em> = 0.22 m.
@@ -204,7 +190,7 @@
 
         <div class="tab-panel" data-panel="fusion">
           <figure class="figure-card">
-            <img src="static/images/fig4_online_fusion.png" alt="Prior-live traversability fusion with 3-DoF alignment and 3D ray checking" class="zoomable" />
+            <img src="static/images/fig4_online_fusion.png" alt="Prior-live traversability fusion with 3-DoF alignment and 3D ray checking" loading="lazy" class="zoomable" />
             <figcaption class="figure-caption">
               <strong>Fig. 4. Drift-Resilient Prior&ndash;Live Traversability Fusion.</strong>
               (a) Sheet-continuous route association blocks cross-layer snapping while flat-cell MSAC estimates 3-DoF drift (<em>b<sub>z</sub></em>, <em>g<sub>x</sub></em>, <em>g<sub>y</sub></em>).
@@ -215,263 +201,6 @@
           </figure>
         </div>
       </div>
-    </div>
-  </section>
-
-  <!-- Real-World Video Theater -->
-  <section class="section section-dark" id="videos">
-    <div class="container">
-      <div class="section-head">
-        <span class="section-eyebrow">Real-World Deployment</span>
-        <h2>Unitree Go2 Autonomous Multi-Level Navigation</h2>
-        <p>Deployed onboard an 8 GB Jetson Orin Nano + Livox Mid-360S with FAST-LIO2 and SCAN-Planner up to 0.70 m/s across indoor stairwells, outdoor marble stairs, narrow curved ramps, and campus underpasses.</p>
-      </div>
-
-      <!-- Filter Pills -->
-      <div class="tab-bar">
-        <button class="tab-btn active" data-video-filter="all">All Clips (13)</button>
-        <button class="tab-btn" data-video-filter="siteA">Site A · Indoor Stairwell &amp; Box</button>
-        <button class="tab-btn" data-video-filter="siteB">Site B · Marble Stairs &amp; Ramp</button>
-        <button class="tab-btn" data-video-filter="siteC">Site C · Campus Underpass &amp; Steps</button>
-        <button class="tab-btn" data-video-filter="synced">Synchronized FPV + 3D Map</button>
-      </div>
-
-      <div class="video-grid">
-        <!-- Featured Synced Site A -->
-        <article class="video-card featured synced" data-tags="siteA synced">
-          <div class="video-wrap">
-            <video controls playsinline muted preload="metadata" poster="static/videos/posters/sync_siteA_cross_floor_box_avoidance.jpg">
-              <source src="static/videos/sync_siteA_cross_floor_box_avoidance.mp4" type="video/mp4" />
-            </video>
-          </div>
-          <div class="video-body">
-            <div class="video-badges">
-              <span class="vbadge vbadge-siteA">Site A · Featured</span>
-              <span class="vbadge vbadge-sync">Synchronized FPV + Local LiDAR + 3D Map</span>
-              <span class="vbadge vbadge-meta">56.5 s · 1F &rarr; 2F</span>
-            </div>
-            <h3>Indoor Corridor Low-Box Detour &amp; Cross-Floor Stairwell Climb</h3>
-            <p>Continuous autonomous mission: onboard FPV, heading-up local LiDAR &amp; B-spline planning, and live 3D multi-floor trajectory from Floor 1 corridor through a post-mapping obstacle detour and two-flight stairwell climb to Floor 2.</p>
-          </div>
-        </article>
-
-        <!-- Site A 3rd person 1 -->
-        <article class="video-card" data-tags="siteA">
-          <div class="video-wrap">
-            <video controls playsinline muted preload="metadata" poster="static/videos/posters/siteA_indoor_stairwell_climb.jpg">
-              <source src="static/videos/siteA_indoor_stairwell_climb.mp4" type="video/mp4" />
-            </video>
-          </div>
-          <div class="video-body">
-            <div class="video-badges">
-              <span class="vbadge vbadge-siteA">Site A · 3rd-Person</span>
-              <span class="vbadge vbadge-meta">46.6 s · 4/4 Arrivals</span>
-            </div>
-            <h3>Indoor Corridor to Multi-Flight Stairwell Ascent &amp; Landing Turn</h3>
-            <p>Boundary-aware global routing keeps Go2 centered away from walls and metal handrails while ascending two flights and executing a tight landing turn onto Floor 2.</p>
-          </div>
-        </article>
-
-        <!-- Site A 3rd person 2 -->
-        <article class="video-card" data-tags="siteA">
-          <div class="video-wrap">
-            <video controls playsinline muted preload="metadata" poster="static/videos/posters/siteA_floor2_narrow_corridor.jpg">
-              <source src="static/videos/siteA_floor2_narrow_corridor.mp4" type="video/mp4" />
-            </video>
-          </div>
-          <div class="video-body">
-            <div class="video-badges">
-              <span class="vbadge vbadge-siteA">Site A · 3rd-Person</span>
-              <span class="vbadge vbadge-meta">17.8 s · Floor 2</span>
-            </div>
-            <h3>Floor 2 Narrow Locker Corridor &amp; Multi-Corner Turn</h3>
-            <p>Continuation after ascending to Floor 2, maintaining smooth centered clearance through a narrow cabinet-lined hallway and right-angle wooden corridor turn.</p>
-          </div>
-        </article>
-
-        <!-- Site B 1 -->
-        <article class="video-card" data-tags="siteB">
-          <div class="video-wrap">
-            <video controls playsinline muted preload="metadata" poster="static/videos/posters/siteB_marble_stairs_ascent.jpg">
-              <source src="static/videos/siteB_marble_stairs_ascent.mp4" type="video/mp4" />
-            </video>
-          </div>
-          <div class="video-body">
-            <div class="video-badges">
-              <span class="vbadge vbadge-siteB">Site B · 3rd-Person</span>
-              <span class="vbadge vbadge-meta">58.8 s · 6/6 Arrivals</span>
-            </div>
-            <h3>Outdoor Marble Staircase Flanked by Flowerpots &amp; Handrails</h3>
-            <p>Prior&ndash;live fusion retains live marble stair treads in <strong>G</strong><sub>live</sub> while isolating flanking flowerpots and metal railings in <strong>O</strong><sub>live</sub> for zero false stair blocking.</p>
-          </div>
-        </article>
-
-        <!-- Site B 2 -->
-        <article class="video-card" data-tags="siteB">
-          <div class="video-wrap">
-            <video controls playsinline muted preload="metadata" poster="static/videos/posters/siteB_stairs_to_ramp_transition.jpg">
-              <source src="static/videos/siteB_stairs_to_ramp_transition.mp4" type="video/mp4" />
-            </video>
-          </div>
-          <div class="video-body">
-            <div class="video-badges">
-              <span class="vbadge vbadge-siteB">Site B · 3rd-Person</span>
-              <span class="vbadge vbadge-meta">74.7 s · Multi-Stage</span>
-            </div>
-            <h3>Stair Descent, Courtyard Crossing &amp; Narrow Glass-Railed Ramp Entry</h3>
-            <p>Seamless multi-level transition combining marble step descent, flat courtyard tracking, and aligned entry into a narrow walled ramp.</p>
-          </div>
-        </article>
-
-        <!-- Site B 3 -->
-        <article class="video-card" data-tags="siteB">
-          <div class="video-wrap">
-            <video controls playsinline muted preload="metadata" poster="static/videos/posters/siteB_curved_narrow_ramp.jpg">
-              <source src="static/videos/siteB_curved_narrow_ramp.mp4" type="video/mp4" />
-            </video>
-          </div>
-          <div class="video-body">
-            <div class="video-badges">
-              <span class="vbadge vbadge-siteB">Site B · 3rd-Person</span>
-              <span class="vbadge vbadge-meta">34.6 s · 0.45 m Clearance</span>
-            </div>
-            <h3>Narrow Walled Switchback Ramp Ascent</h3>
-            <p>Boundary repulsion keeps Go2 centered through tight glass-railed switchback corners without wall rubbing or local-planner deadlocks.</p>
-          </div>
-        </article>
-
-        <!-- Site C 1 (Trimmed clean!) -->
-        <article class="video-card" data-tags="siteC">
-          <div class="video-wrap">
-            <video controls playsinline muted preload="metadata" poster="static/videos/posters/siteC_underpass_steps_vehicles.jpg">
-              <source src="static/videos/siteC_underpass_steps_vehicles.mp4" type="video/mp4" />
-            </video>
-          </div>
-          <div class="video-body">
-            <div class="video-badges">
-              <span class="vbadge vbadge-siteC">Site C · 3rd-Person</span>
-              <span class="vbadge vbadge-meta">37.5 s · 4/4 Traversals</span>
-            </div>
-            <h3>Parked Vehicles Lane to Low-Ceiling Underpass Stone Steps</h3>
-            <p>Go2 threads between two parked cars, climbs four stone steps directly into a covered low-ceiling campus underpass, and clears structural pillars.</p>
-          </div>
-        </article>
-
-        <!-- Site C 2 -->
-        <article class="video-card" data-tags="siteC">
-          <div class="video-wrap">
-            <video controls playsinline muted preload="metadata" poster="static/videos/posters/siteC_narrow_car_gap_lane.jpg">
-              <source src="static/videos/siteC_narrow_car_gap_lane.mp4" type="video/mp4" />
-            </video>
-          </div>
-          <div class="video-body">
-            <div class="video-badges">
-              <span class="vbadge vbadge-siteC">Site C · 3rd-Person</span>
-              <span class="vbadge vbadge-meta">38.3 s · Cluttered Lane</span>
-            </div>
-            <h3>Underpass Exit, Parked Bicycles &amp; Narrow Inter-Vehicle Gap</h3>
-            <p>Real-time prior&ndash;live matching keeps roadway returns in <strong>G</strong><sub>live</sub> while isolating parked bicycles and flanking cars into <strong>O</strong><sub>live</sub>.</p>
-          </div>
-        </article>
-
-        <!-- Site C 3 -->
-        <article class="video-card" data-tags="siteC">
-          <div class="video-wrap">
-            <video controls playsinline muted preload="metadata" poster="static/videos/posters/siteC_slope_stone_steps_tree.jpg">
-              <source src="static/videos/siteC_slope_stone_steps_tree.mp4" type="video/mp4" />
-            </video>
-          </div>
-          <div class="video-body">
-            <div class="video-badges">
-              <span class="vbadge vbadge-siteC">Site C · 3rd-Person</span>
-              <span class="vbadge vbadge-meta">32.3 s · Outdoor Slope + Steps</span>
-            </div>
-            <h3>Sloped Concrete Path, Stone Steps &amp; Tree-Lined Sidewalk</h3>
-            <p>Continuous multi-terrain traversal up an inclined walkway, across five outdoor stone steps, and along a brick sidewalk avoiding roadside trees and curbs.</p>
-          </div>
-        </article>
-
-        <!-- Synced Site C Cars -->
-        <article class="video-card synced" data-tags="siteC synced">
-          <div class="video-wrap">
-            <video controls playsinline muted preload="metadata" poster="static/videos/posters/sync_siteC_underpass_stairs_cars.jpg">
-              <source src="static/videos/sync_siteC_underpass_stairs_cars.mp4" type="video/mp4" />
-            </video>
-          </div>
-          <div class="video-body">
-            <div class="video-badges">
-              <span class="vbadge vbadge-siteC">Site C</span>
-              <span class="vbadge vbadge-sync">Synchronized FPV + 3D Map</span>
-              <span class="vbadge vbadge-meta">42.4 s</span>
-            </div>
-            <h3>Synced Onboard View: Underpass Exit &amp; Inter-Vehicle Gap</h3>
-            <p>Synchronized onboard FPV paired with live LiDAR obstacle contours, local SCAN B-spline replanning, and 3D map trajectory tracking between parked vehicles.</p>
-          </div>
-        </article>
-
-        <!-- Synced Site C Campus Cruise -->
-        <article class="video-card synced" data-tags="siteC synced">
-          <div class="video-wrap">
-            <video controls playsinline muted preload="metadata" poster="static/videos/posters/sync_siteC_campus_loop_cruise.jpg">
-              <source src="static/videos/sync_siteC_campus_loop_cruise.mp4" type="video/mp4" />
-            </video>
-          </div>
-          <div class="video-body">
-            <div class="video-badges">
-              <span class="vbadge vbadge-siteC">Site C</span>
-              <span class="vbadge vbadge-sync">Synchronized FPV + 3D Map</span>
-              <span class="vbadge vbadge-meta">96.1 s · Long-Range Loop</span>
-            </div>
-            <h3>Synced Onboard View: 63 m Campus Courtyard Autonomous Cruise</h3>
-            <p>Long-range outdoor loop around parked vehicles, dynamic pedestrians, and courtyard obstacles with sustained drift-aligned tracking.</p>
-          </div>
-        </article>
-
-        <!-- Synced Site C Slope Tree -->
-        <article class="video-card synced" data-tags="siteC synced">
-          <div class="video-wrap">
-            <video controls playsinline muted preload="metadata" poster="static/videos/posters/sync_siteC_slope_steps_tree.jpg">
-              <source src="static/videos/sync_siteC_slope_steps_tree.mp4" type="video/mp4" />
-            </video>
-          </div>
-          <div class="video-body">
-            <div class="video-badges">
-              <span class="vbadge vbadge-siteC">Site C</span>
-              <span class="vbadge vbadge-sync">Synchronized FPV + 3D Map</span>
-              <span class="vbadge vbadge-meta">41.7 s</span>
-            </div>
-            <h3>Synced Onboard View: Concrete Slope, Stone Steps &amp; Sidewalk</h3>
-            <p>Onboard visualization of slope-to-step elevation transition and centered sidewalk tracking along a raised drop-off curb.</p>
-          </div>
-        </article>
-
-        <!-- Synced Pavilion Steps -->
-        <article class="video-card synced" data-tags="siteB synced">
-          <div class="video-wrap">
-            <video controls playsinline muted preload="metadata" poster="static/videos/posters/sync_outdoor_pavilion_steps.jpg">
-              <source src="static/videos/sync_outdoor_pavilion_steps.mp4" type="video/mp4" />
-            </video>
-          </div>
-          <div class="video-body">
-            <div class="video-badges">
-              <span class="vbadge vbadge-siteB">Outdoor Covered Walkway</span>
-              <span class="vbadge vbadge-sync">Synchronized FPV + 3D Map</span>
-              <span class="vbadge vbadge-meta">62.1 s</span>
-            </div>
-            <h3>Synced Onboard View: Covered Pavilion Walkway &amp; Curved Steps</h3>
-            <p>Autonomous traversal through a pillared outdoor pavilion corridor, climbing curved stone steps while maintaining wide clearance from flanking benches and drop-offs.</p>
-          </div>
-        </article>
-      </div>
-
-      <!-- Paper Fig 8 Summary -->
-      <figure class="figure-card" style="margin-top: 28px; background: #fff; color: var(--ink);">
-        <img src="static/images/fig8_real_world.png" alt="Real-world navigation maps and onboard fusion across Sites A-C" class="zoomable" />
-        <figcaption class="figure-caption">
-          <strong>Fig. 8. Real-World Navigation Across Sites A&ndash;C.</strong>
-          Left to right: field snapshot, prior surface route vs. executed trajectory, and real-time onboard prior&ndash;live fusion separating traversable terrain <strong>G</strong><sub>live</sub> (emerald) from isolated obstacles <strong>O</strong><sub>live</sub> (orange).
-        </figcaption>
-      </figure>
     </div>
   </section>
 
@@ -518,7 +247,7 @@
             </table>
           </div>
           <figure class="figure-card">
-            <img src="static/images/fig5_public_datasets.png" alt="Public datasets multi-level mapping comparison" class="zoomable" />
+            <img src="static/images/fig5_public_datasets.png" alt="Public datasets multi-level mapping comparison" loading="lazy" class="zoomable" />
             <figcaption class="figure-caption">
               <strong>Fig. 5. Multi-Level Mapping Comparison on M3ED &amp; GrandTour.</strong>
               TGS-Planner preserves connectivity across occluded turning landings (<em>Indoor Stairwell</em>) and open-riser metal stairs (<em>ARC-1</em>, <em>ARC-2</em>, <em>SPX-2</em>) with <strong>0/49 false bridges</strong> across open voids and 0.21&ndash;0.31 cm MAE under &plusmn;0.15 m <em>H</em><sub>0</sub> error.
@@ -569,11 +298,11 @@
 
           <div class="two-col-figs">
             <figure class="figure-card">
-              <img src="static/images/fig6_sim_layouts.png" alt="Four multi-level simulation layouts" class="zoomable" />
+              <img src="static/images/fig6_sim_layouts.png" alt="Four multi-level simulation layouts" loading="lazy" class="zoomable" />
               <figcaption class="figure-caption"><strong>Fig. 6. Four Multi-Level Simulation Layouts</strong> with post-mapping low boxes (orange) and pits (brown). CAD ground-truth mapping achieves 98.2% support and 2.1 cm MAE.</figcaption>
             </figure>
             <figure class="figure-card">
-              <img src="static/images/fig7_sim_executions.png" alt="Simulation global plans vs executed paths" class="zoomable" />
+              <img src="static/images/fig7_sim_executions.png" alt="Simulation global plans vs executed paths" loading="lazy" class="zoomable" />
               <figcaption class="figure-caption"><strong>Fig. 7. Global Plans vs. Executed Paths</strong> showing direct stair climbing (a), narrow-bridge corner margin (b), under-deck low-box detour (c), and ray-crossing pit detour (d).</figcaption>
             </figure>
           </div>
@@ -581,6 +310,14 @@
 
         <!-- Onboard Orin Nano Tab -->
         <div class="tab-panel" data-panel="onboard">
+          <figure class="figure-card">
+            <img src="static/images/fig8_real_world.png" alt="Real-world navigation maps and onboard fusion across Sites A-C" loading="lazy" class="zoomable" />
+            <figcaption class="figure-caption">
+              <strong>Fig. 8. Real-World Navigation Across Sites A&ndash;C.</strong>
+              Left to right: field snapshot, prior surface route vs. executed trajectory, and real-time onboard prior&ndash;live fusion separating traversable terrain <strong>G</strong><sub>live</sub> (emerald) from isolated obstacles <strong>O</strong><sub>live</sub> (orange).
+            </figcaption>
+          </figure>
+
           <div class="table-wrap">
             <table class="bench">
               <thead>

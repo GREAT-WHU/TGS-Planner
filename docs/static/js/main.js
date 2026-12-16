@@ -1,6 +1,6 @@
 // TGS-Planner Project Page Interactions
 document.addEventListener("DOMContentLoaded", () => {
-  // 1. Tab Groups (Method, Benchmarks, Quick Start)
+  // Tab Groups (Method, Benchmarks, Quick Start)
   document.querySelectorAll("[data-tab-group]").forEach((group) => {
     const buttons = group.querySelectorAll(".tab-btn");
     const panels = group.querySelectorAll(".tab-panel");
@@ -13,26 +13,26 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  // 2. Real-World Video Gallery Filter
-  const filterBtns = document.querySelectorAll("[data-video-filter]");
-  const videoCards = document.querySelectorAll(".video-card");
-  filterBtns.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const cat = btn.dataset.videoFilter;
-      filterBtns.forEach((b) => b.classList.toggle("active", b === btn));
-      videoCards.forEach((card) => {
-        const tags = (card.dataset.tags || "").split(" ");
-        const show = cat === "all" || tags.includes(cat);
-        card.classList.toggle("hidden", !show);
-        if (!show) {
-          const vid = card.querySelector("video");
-          if (vid && !vid.paused) vid.pause();
-        }
-      });
+  // Select any trial without loading another file.
+  const film = document.getElementById("field-trials");
+  const chapter = document.getElementById("trial-chapter");
+  const starts = Array.from(chapter.options, (item) => Number(item.value));
+  chapter.addEventListener("change", () => {
+    film.currentTime = Number(chapter.value);
+    film.focus({ preventScroll: true });
+    film.play().catch(() => {
+      // The viewer can use the native controls if the browser blocks playback.
     });
   });
+  const updateScene = () => {
+    if (document.activeElement === chapter) return;
+    const next = starts.findIndex((start) => start > film.currentTime + 0.001);
+    chapter.selectedIndex = next < 0 ? starts.length - 1 : next - 1;
+  };
+  chapter.addEventListener("blur", updateScene);
+  film.addEventListener("timeupdate", updateScene);
 
-  // 3. Copy Code / BibTeX Buttons
+  // Copy Code / BibTeX Buttons
   document.querySelectorAll("[data-copy-target]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const el = document.getElementById(btn.dataset.copyTarget);
@@ -57,7 +57,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  // 4. Image Zoom Lightbox
+  // Image Zoom Lightbox
   const lightbox = document.getElementById("lightbox");
   const lightboxImg = document.getElementById("lightbox-img");
   if (lightbox && lightboxImg) {
