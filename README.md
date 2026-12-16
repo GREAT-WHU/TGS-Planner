@@ -9,9 +9,24 @@
 *School of Geodesy and Geomatics, Wuhan University, Wuhan 430070, China*  
 \*Corresponding Author: `sunxiao@whu.edu.cn`
 
+[![Field trials (2:38)](https://img.shields.io/badge/Field%20trials-2%3A38-0d9488?style=flat-square)](#field-trials)
+[![C++17](https://img.shields.io/badge/C%2B%2B-17-2563eb?style=flat-square)](#quick-start)
+[![ROS 1](https://img.shields.io/badge/ROS%201-Noetic-334155?style=flat-square)](docs/ROS_GUIDE.md)
+[![License](https://img.shields.io/badge/License-BSD--3--Clause-ea580c?style=flat-square)](LICENSE)
+
 [`main` · Full development tree](https://github.com/DXL-robotlab/TGS-Planner/tree/main) &nbsp;|&nbsp; **`ros1` · Noetic** &nbsp;|&nbsp; [`ros2` · Humble and Jazzy](https://github.com/DXL-robotlab/TGS-Planner/tree/ros2)
 
 </div>
+
+<p align="center">
+  <img src="docs/static/images/fig1_teaser.png" width="96%" alt="TGS-Planner on the Unitree Go2, from mapping a stairwell and detecting obstacles to planning a route between two floors.">
+</p>
+
+**TGS-Planner** uses the recorded sensor trajectory to separate overlapping floors in a 3D point cloud.
+It plans routes over stairs and ramps, checking support under the robot’s footprint and clearance from drop-offs.
+Live LiDAR scans help distinguish mapped steps from new low obstacles and reveal gaps where the map shows solid ground.
+
+## Field Trials
 
 <p align="center">
   <a href="https://github.com/DXL-robotlab/TGS-Planner/raw/refs/heads/ros1/docs/static/videos/tgs-field-trials.mp4">
@@ -26,9 +41,6 @@
   <strong>Unitree Go2 · Seven field trials · 2:38</strong> &nbsp;·&nbsp;
   <a href="https://github.com/DXL-robotlab/TGS-Planner/raw/refs/heads/ros1/docs/static/videos/tgs-field-trials.mp4">Download MP4 (1080p, 60 fps)</a>
 </p>
-
-TGS-Planner builds a traversable surface map from a point cloud and its collection trajectory.
-It plans routes across floors and checks the path against live LiDAR scans for obstacles and gaps.
 
 The video shows seven runs at 2× speed. Trials 1, 6 and 7 use data recorded during the run.
 Trials 2–5 show offline reconstructions. Blue routes show offline plans.
