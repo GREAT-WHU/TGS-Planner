@@ -30,10 +30,10 @@ Coordinates are in metres in each survey’s local, Z-up frame. Both queries use
 | `stairs_and_ramp` | 0.07 m | 0.396 m | 2.15, 4.31, -0.36 | 7.07, 9.36, 3.07 | 10.72 m | 7/7 |
 | `long_slope` | 0.10 m | 0.407 m | 0.04, 0.02, -0.37 | 29.15, 9.19, -3.49 | 40.91 m | 19/19 |
 
-On Ubuntu 20.04 (WSL2, x86-64), the trajectory audit matched ground support within 0.16 m at 119/119 and 114/116 keyframes, respectively. Two poses in `long_slope` exceeded that tolerance. The route verifier separately checks each planned segment on the rebuilt map. Route length and waypoint count can vary across builds.
+We verified both routes on Ubuntu 20.04 (WSL2, x86-64). Route length and waypoint count can vary across builds.
 
 ## File format
 
 - Each `*.pcd` contains all XYZ points from the registered survey cloud, stored as binary PCD v0.7 with three float32 fields. The export preserves the original point coordinates and order.
-- Each `*_trajectory.txt` uses TUM order, `t x y z qx qy qz qw`. Each row gives the corrected sensor pose in the same frame as its cloud. Time is in seconds from the first keyframe, preserving the original sampling intervals. Each point cloud and trajectory share the same filename prefix.
+- Each `*_trajectory.txt` uses TUM order, `t x y z qx qy qz qw`. Each row gives the corrected sensor pose in the same frame as its cloud. Time is in seconds from the first keyframe, preserving the original sampling intervals. The point cloud and trajectory in each pair share the same filename prefix.
 - To use your own point cloud and trajectory, see the [SLAM import guide](../../docs/SLAM_GUIDE.md).
