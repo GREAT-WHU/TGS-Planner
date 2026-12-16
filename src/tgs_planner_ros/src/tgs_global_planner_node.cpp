@@ -2,7 +2,6 @@
 #include <chrono>
 #include <cmath>
 #include <iomanip>
-#include <limits>
 #include <memory>
 #include <mutex>
 #include <sstream>
@@ -14,7 +13,6 @@
 #include <geometry_msgs/PoseWithCovarianceStamped.h>
 #include <nav_msgs/Path.h>
 #include <ros/ros.h>
-#include <std_msgs/ColorRGBA.h>
 #include <std_msgs/Empty.h>
 #include <std_msgs/String.h>
 #include <std_msgs/Time.h>
@@ -24,6 +22,7 @@
 #include <visualization_msgs/MarkerArray.h>
 
 #include "tgs_core/surface.hpp"
+#include "tgs_core/surface_markers.hpp"
 #include "tgs_core/surface_planner.hpp"
 
 namespace {
@@ -35,25 +34,6 @@ bool IsFinite(const geometry_msgs::Point& p) {
 bool StampStrictlyOlder(const ros::Time& candidate, const ros::Time& reference) {
   if (candidate.isZero() || reference.isZero() || candidate >= reference) return false;
   return (reference - candidate).toSec() <= 60.0;
-}
-
-std_msgs::ColorRGBA ElevationColor(double z, double z_min, double z_max, float alpha) {
-  double t = (z_max > z_min + 1e-4) ? std::clamp((z - z_min) / (z_max - z_min), 0.0, 1.0) : 0.5;
-  std_msgs::ColorRGBA c;
-  // Perceptual cyan -> azure -> violet gradient for instant multi-floor height readability.
-  if (t < 0.5) {
-    const double u = t * 2.0;
-    c.r = static_cast<float>(0.08 + 0.08 * u);
-    c.g = static_cast<float>(0.80 - 0.25 * u);
-    c.b = static_cast<float>(0.78 + 0.18 * u);
-  } else {
-    const double u = (t - 0.5) * 2.0;
-    c.r = static_cast<float>(0.16 + 0.52 * u);
-    c.g = static_cast<float>(0.55 - 0.25 * u);
-    c.b = static_cast<float>(0.96 - 0.06 * u);
-  }
-  c.a = alpha;
-  return c;
 }
 
 class TgsGlobalPlannerNode {
@@ -77,7 +57,7 @@ class TgsGlobalPlannerNode {
     pnh_.param("robot_tf_wait_timeout", tf_wait_timeout_, 0.20);
     pnh_.param("default_start_z", default_start_z_, 0.0);
     pnh_.param("default_goal_z", default_goal_z_, 0.0);
-    pnh_.param("contour_step", contour_step_, 0.25);
+    pnh_.param("contour_step", contour_step_, 0.0);
     pnh_.param("prewarm_clearance", prewarm_clearance_, true);
     pnh_.param("publish_surface_markers", publish_surface_markers_, true);
 
@@ -148,89 +128,8 @@ class TgsGlobalPlannerNode {
   }
 
   void PublishSurfaceMarkers(const tgs_core::SurfacePlanner& planner) {
-    const auto& s = planner.surface();
-    double z_min = std::numeric_limits<double>::infinity();
-    double z_max = -std::numeric_limits<double>::infinity();
-    for (const auto& v : s.vertices) {
-      z_min = std::min(z_min, v.z());
-      z_max = std::max(z_max, v.z());
-    }
-    if (!std::isfinite(z_min)) { z_min = 0.0; z_max = 1.0; }
-
-    visualization_msgs::MarkerArray arr;
-    auto make_marker = [&](int id, const std::string& ns, int type, double sx) {
-      visualization_msgs::Marker m;
-      m.header.frame_id = map_frame_;
-      m.header.stamp = ros::Time::now();
-      m.ns = ns;
-      m.id = id;
-      m.type = type;
-      m.action = visualization_msgs::Marker::ADD;
-      m.pose.orientation.w = 1.0;
-      m.scale.x = sx;
-      m.scale.y = (type == visualization_msgs::Marker::TRIANGLE_LIST) ? sx : 0.0;
-      m.scale.z = (type == visualization_msgs::Marker::TRIANGLE_LIST) ? sx : 0.0;
-      return m;
-    };
-
-    auto free_m = make_marker(0, "tgs_traversable", visualization_msgs::Marker::TRIANGLE_LIST, 1.0);
-    free_m.color.a = 0.88f;
-    auto blk_m = make_marker(1, "tgs_blocked", visualization_msgs::Marker::TRIANGLE_LIST, 1.0);
-    blk_m.color.r = 0.92f; blk_m.color.g = 0.36f; blk_m.color.b = 0.14f; blk_m.color.a = 0.72f;
-    auto contour_m = make_marker(2, "tgs_contours", visualization_msgs::Marker::LINE_LIST, 0.015);
-    contour_m.color.r = 0.95f; contour_m.color.g = 0.98f; contour_m.color.b = 1.0f; contour_m.color.a = 0.55f;
-
-    const double c_step = std::max(0.05, contour_step_);
-    for (const auto& f : s.faces) {
-      const Eigen::Vector3d& v0 = s.vertices[f.vertices[0]];
-      const Eigen::Vector3d& v1 = s.vertices[f.vertices[1]];
-      const Eigen::Vector3d& v2 = s.vertices[f.vertices[2]];
-      if (f.IsTraversable()) {
-        for (const Eigen::Vector3d* vp : {&v0, &v1, &v2}) {
-          geometry_msgs::Point pt;
-          pt.x = vp->x(); pt.y = vp->y(); pt.z = vp->z();
-          free_m.points.push_back(pt);
-          free_m.colors.push_back(ElevationColor(vp->z(), z_min, z_max, 0.88f));
-        }
-        // Slice horizontal contour lines across triangle.
-        const double tmin = std::min({v0.z(), v1.z(), v2.z()});
-        const double tmax = std::max({v0.z(), v1.z(), v2.z()});
-        if (tmax - tmin > 1e-4) {
-          const int k0 = static_cast<int>(std::ceil((tmin - 0.5 * c_step) / c_step));
-          const int k1 = static_cast<int>(std::floor((tmax - 0.5 * c_step) / c_step));
-          const Eigen::Vector3d* vs[3] = {&v0, &v1, &v2};
-          for (int k = k0; k <= k1; ++k) {
-            const double level = (k + 0.5) * c_step;
-            std::vector<Eigen::Vector3d> hits;
-            for (int e = 0; e < 3; ++e) {
-              const auto& a = *vs[e];
-              const auto& b = *vs[(e + 1) % 3];
-              if ((a.z() - level) * (b.z() - level) <= 0.0 && std::abs(b.z() - a.z()) > 1e-9) {
-                const double u = (level - a.z()) / (b.z() - a.z());
-                if (u >= 0.0 && u <= 1.0) hits.push_back(a + u * (b - a));
-              }
-            }
-            if (hits.size() >= 2 && (hits[0] - hits[1]).norm() > 1e-4) {
-              geometry_msgs::Point p0, p1;
-              p0.x = hits[0].x(); p0.y = hits[0].y(); p0.z = hits[0].z() + 0.012;
-              p1.x = hits[1].x(); p1.y = hits[1].y(); p1.z = hits[1].z() + 0.012;
-              contour_m.points.push_back(p0);
-              contour_m.points.push_back(p1);
-            }
-          }
-        }
-      } else {
-        for (const Eigen::Vector3d* vp : {&v0, &v1, &v2}) {
-          geometry_msgs::Point pt;
-          pt.x = vp->x(); pt.y = vp->y(); pt.z = vp->z();
-          blk_m.points.push_back(pt);
-        }
-      }
-    }
-    if (!free_m.points.empty()) arr.markers.push_back(std::move(free_m));
-    if (!blk_m.points.empty()) arr.markers.push_back(std::move(blk_m));
-    if (!contour_m.points.empty()) arr.markers.push_back(std::move(contour_m));
-    surface_pub_.publish(arr);
+    surface_pub_.publish(tgs_core::MakeSurfaceMarkers<visualization_msgs::MarkerArray>(
+        planner.surface(), map_frame_, ros::Time::now(), contour_step_));
   }
 
   void PublishInteractionMarkers(const Eigen::Vector3d* start, const Eigen::Vector3d* goal,
@@ -608,7 +507,7 @@ class TgsGlobalPlannerNode {
   double tf_wait_timeout_ = 0.20;
   double default_start_z_ = 0.0;
   double default_goal_z_ = 0.0;
-  double contour_step_ = 0.25;
+  double contour_step_ = 0.0;
   bool prewarm_clearance_ = true;
   bool publish_surface_markers_ = true;
 

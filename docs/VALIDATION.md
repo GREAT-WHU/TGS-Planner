@@ -30,12 +30,12 @@ python3 src/tgs_planner_ros/test/test_navigation_ros1.py /tmp/tgs_demo/stairs.tg
 ```
 
 This uses `roslaunch`, `rospy` and NumPy. The script starts a private master on
-a local port and launches the two nodes under test. The eight cases cover
-clear, service cancellation, unreachable goals, a reset during a burst of scans,
-initial pose frames and 2D goal height, row padding, confidence tags and
-invalid layouts. They verify that the marker and reference are cleared,
-that unbound scans still produce conservative obstacle labels, and that
-fusion recovers with a new route.
+a local port and launches the two nodes under test. The nine cases cover
+surface colors and contour defaults, clear, service cancellation, unreachable
+goals, a reset during a burst of scans, initial pose frames and 2D goal height,
+row padding, confidence tags and invalid layouts. They verify that the path
+marker and reference are cleared, that unbound scans still produce conservative
+obstacle labels, and that fusion recovers with a new route.
 
 A separate Noetic run on WSL2 x86_64 fed the nodes 531 exported frames with
 5,345,881 XYZ points and body odometry. It received 531 timestamp-matched

@@ -7,14 +7,14 @@ Visualization Manager:
   Class: ""
   Displays:
     - Class: rviz/Grid
-      Enabled: true
+      Enabled: false
       Name: Grid
       Plane Cell Count: 20
       Cell Size: 1
       Color: 110; 110; 110
     - Class: rviz/MarkerArray
       Enabled: true
-      Name: TGS Surface & Contours
+      Name: TGS Surface
       Marker Topic: /tgs/surface_markers
     - Class: rviz/Marker
       Enabled: true
@@ -25,7 +25,7 @@ Visualization Manager:
       Name: Start & Goal Markers
       Marker Topic: /tgs/interaction_markers
     - Class: rviz/Path
-      Enabled: true
+      Enabled: false
       Name: Support Path (/tgs/path)
       Topic: /tgs/path
       Color: 255; 220; 30
