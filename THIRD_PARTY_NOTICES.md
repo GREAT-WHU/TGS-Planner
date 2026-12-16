@@ -28,8 +28,4 @@ packages such as NumPy, SciPy and ROS. Consult the packages installed on the
 target system for their applicable licenses.
 
 The [odometry example](examples/slam/run_kiss_icp_to_tgs.py) calls an external
-[KISS-ICP](https://github.com/PRBonn/kiss-icp) installation. The
-[ROS 1 launch example](examples/local_planners/scan_planner/) connects to an
-external [SCAN-Planner](https://github.com/wuyi2121/SCAN-Planner) workspace.
-Install those projects and any optional sensor drivers from their own sources.
-Their implementations are outside this release.
+[KISS-ICP](https://github.com/PRBonn/kiss-icp) installation. Install it and any sensor drivers separately.
