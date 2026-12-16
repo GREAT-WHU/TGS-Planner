@@ -2,6 +2,7 @@
 *.sh text eol=lf
 *.py text eol=lf
 src/tgs_core/mapping/examples/smoke/*/trajectory.txt text eol=lf
+examples/real_world/*_trajectory.txt text eol=lf
 *.pcd binary
 *.npz binary
 *.mp4 binary
