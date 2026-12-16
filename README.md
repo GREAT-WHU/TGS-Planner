@@ -46,7 +46,7 @@ The video shows seven runs at 2× speed. Trials 1, 6 and 7 use data recorded dur
 Trials 2–5 show offline reconstructions. Blue routes show offline plans.
 Open [`docs/index.html`](docs/index.html) locally for playback controls and chapter selection.
 
-[ROS guide](docs/ROS_GUIDE.md) · [SLAM import](docs/SLAM_GUIDE.md) · [Results](docs/RESULTS.md) · [Validation](docs/VALIDATION.md) · [Citation](#citation)
+[Outdoor samples](examples/real_world/) · [ROS guide](docs/ROS_GUIDE.md) · [SLAM import](docs/SLAM_GUIDE.md) · [Results](docs/RESULTS.md) · [Validation](docs/VALIDATION.md) · [Citation](#citation)
 
 ## Quick Start
 
@@ -59,7 +59,7 @@ sudo apt-get update
 sudo apt-get install -y build-essential cmake pkg-config libeigen3-dev zlib1g-dev
 ```
 
-With an existing `.tgs` map, open your ROS section and follow **Navigation only**. To build a map or run the staircase demo, install the mapper dependencies first.
+With an existing `.tgs` map, open your ROS section and follow **Navigation only**. Install the mapper dependencies first to build a map or run the outdoor and staircase examples.
 
 <details>
 <summary><strong>Mapper dependencies · Ubuntu 20.04, 22.04 and 24.04</strong></summary>
@@ -137,6 +137,13 @@ devel/lib/tgs_core/tgs_core_tests
 For an external local planner, see the [SCAN-Planner example](examples/local_planners/scan_planner/).
 
 </details>
+
+Try the [two outdoor surveys](examples/real_world/) after a standalone or full ROS build.
+This command rebuilds both maps from the bundled point clouds and trajectories, then plans and verifies a stair ascent and a long descent.
+
+```bash
+bash examples/real_world/run.sh
+```
 
 <details>
 <summary><strong>Synthetic staircase · Demo and regression tests</strong></summary>
