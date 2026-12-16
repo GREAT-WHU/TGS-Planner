@@ -1,0 +1,47 @@
+{
+  "queries": [
+    {
+      "id": "flight",
+      "kind": "synthetic_positive",
+      "start": [
+        0.5,
+        0.0,
+        0.0
+      ],
+      "goal": [
+        5.5,
+        0.0,
+        1.7999999999999998
+      ]
+    },
+    {
+      "id": "outside",
+      "kind": "outside_observed_domain_control",
+      "start": [
+        2.5,
+        2.0,
+        0.75
+      ],
+      "goal": [
+        2.5,
+        2.0,
+        0.75
+      ]
+    },
+    {
+      "id": "box",
+      "kind": "outside_observed_domain_control",
+      "start": [
+        2.5,
+        0.6,
+        0.75
+      ],
+      "goal": [
+        2.5,
+        0.6,
+        0.75
+      ]
+    }
+  ],
+  "queries_frozen_before_candidate": true
+}

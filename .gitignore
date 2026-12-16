@@ -1,0 +1,31 @@
+# Catkin, Colcon & CMake build artifacts
+build/
+build_core/
+build_mapper/
+build_tgs_core/
+build_ros2/
+devel/
+install/
+install_ros2/
+log/
+.catkin_workspace
+src/CMakeLists.txt
+*.egg-info/
+.pytest_cache/
+
+# Large local rosbag / benchmark inputs & private maps
+benchmarks/
+*.bag
+*.bag.active
+*.pcd
+!src/tgs_core/mapping/examples/smoke/control_*/map.pcd
+*.ply
+*.tgs
+
+# Editor / Python / OS clutter
+__pycache__/
+*.pyc
+.vscode/
+.idea/
+*.swp
+.DS_Store

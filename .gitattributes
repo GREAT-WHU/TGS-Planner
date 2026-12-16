@@ -1,0 +1,10 @@
+# Keep scripts runnable in WSL and preserve byte-for-byte synthetic inputs.
+*.sh text eol=lf
+*.py text eol=lf
+src/tgs_core/mapping/examples/smoke/*/trajectory.txt text eol=lf
+*.pcd binary
+*.npz binary
+*.mp4 binary
+*.jpg binary
+*.png binary
+*.gif binary

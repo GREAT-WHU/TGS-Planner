@@ -1,0 +1,15 @@
+/build*/
+/install*/
+/output*/
+/_deps/
+__pycache__/
+*.py[cod]
+*.so
+*.so.*
+*.o
+*.a
+*.pcd
+*.npy
+*.npz
+*.f32
+!examples/smoke/**

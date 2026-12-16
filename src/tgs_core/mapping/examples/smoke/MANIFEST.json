@@ -1,0 +1,87 @@
+{
+  "schema": "TGS_SOURCE_FIXTURE_INPUTS_1",
+  "cases": [
+    {
+      "case": "control_clean",
+      "sensor_height_m": 0.75,
+      "fixture_sha256": {
+        "map.pcd": "542f8f358e1be6b5686f4af30d839496147413332eb8ed98da679e8aa18bc93b",
+        "trajectory.txt": "15b8bf4df2165c26f4408c5fff959b54b7f5079618ffd53c78535f0ff43e68ee",
+        "FIXED_CHECKS.json": "47736ff9d61e7a42f576d9f298fd67b7cdef5d26b207985b12a3dc75f3171e0e"
+      }
+    },
+    {
+      "case": "control_wall",
+      "sensor_height_m": 0.75,
+      "fixture_sha256": {
+        "map.pcd": "6ae76ae5c813ad42ae1cdb4a6384f4e83ac43fd5c64bb2921dc000e399d3b215",
+        "trajectory.txt": "15b8bf4df2165c26f4408c5fff959b54b7f5079618ffd53c78535f0ff43e68ee",
+        "FIXED_CHECKS.json": "5f1f58c1801c3bdfc1f086569b0c449cee1e77def02cf1963d017e615a056ee2"
+      }
+    },
+    {
+      "case": "control_box",
+      "sensor_height_m": 0.75,
+      "fixture_sha256": {
+        "map.pcd": "b4555edccba17a4d82c4e0dde3fa21f22651c612a84e18714a7341e4d5ef082c",
+        "trajectory.txt": "15b8bf4df2165c26f4408c5fff959b54b7f5079618ffd53c78535f0ff43e68ee",
+        "FIXED_CHECKS.json": "15fdacf85dbd7a0f96a3ce0b0d34243b72979662c21b57017b9fcebbe2781da6"
+      }
+    },
+    {
+      "case": "control_upper_layer",
+      "sensor_height_m": 0.75,
+      "fixture_sha256": {
+        "map.pcd": "6af47a613d7e23c722a338f4bf69139b912fc6df44165a4af0a7e761e119c0ef",
+        "trajectory.txt": "15b8bf4df2165c26f4408c5fff959b54b7f5079618ffd53c78535f0ff43e68ee",
+        "FIXED_CHECKS.json": "55f163be27509d2e6037a33d9ea5df3835b93097d2f6c3af31653a922379a0d1"
+      }
+    },
+    {
+      "case": "control_small_gap",
+      "sensor_height_m": 0.75,
+      "fixture_sha256": {
+        "map.pcd": "17884d3df3d8664d0a98f8e1adab61d9f65dc01bae4495593fbab61edc44fa5a",
+        "trajectory.txt": "15b8bf4df2165c26f4408c5fff959b54b7f5079618ffd53c78535f0ff43e68ee",
+        "FIXED_CHECKS.json": "47736ff9d61e7a42f576d9f298fd67b7cdef5d26b207985b12a3dc75f3171e0e"
+      }
+    },
+    {
+      "case": "control_large_gap",
+      "sensor_height_m": 0.75,
+      "fixture_sha256": {
+        "map.pcd": "ff56f96f61c41d915f03941ed8b696f8a9ca459ff04865719351afa755c3e03e",
+        "trajectory.txt": "15b8bf4df2165c26f4408c5fff959b54b7f5079618ffd53c78535f0ff43e68ee",
+        "FIXED_CHECKS.json": "47736ff9d61e7a42f576d9f298fd67b7cdef5d26b207985b12a3dc75f3171e0e"
+      }
+    },
+    {
+      "case": "control_sparse",
+      "sensor_height_m": 0.75,
+      "fixture_sha256": {
+        "map.pcd": "542f8f358e1be6b5686f4af30d839496147413332eb8ed98da679e8aa18bc93b",
+        "trajectory.txt": "413f927a8bb1bec7c59f8ef872be8d134a8254be625df20c9180f1e62e829888",
+        "FIXED_CHECKS.json": "47736ff9d61e7a42f576d9f298fd67b7cdef5d26b207985b12a3dc75f3171e0e"
+      }
+    },
+    {
+      "case": "control_height_shift",
+      "sensor_height_m": 0.75,
+      "fixture_sha256": {
+        "map.pcd": "542f8f358e1be6b5686f4af30d839496147413332eb8ed98da679e8aa18bc93b",
+        "trajectory.txt": "8e9c9fbcc7a494d2d575dd88584e1522e4f5d1c5c6b27a4e69ae19304d3c14bd",
+        "FIXED_CHECKS.json": "47736ff9d61e7a42f576d9f298fd67b7cdef5d26b207985b12a3dc75f3171e0e"
+      }
+    },
+    {
+      "case": "control_discontinuous_trace",
+      "sensor_height_m": 0.75,
+      "fixture_sha256": {
+        "map.pcd": "ff56f96f61c41d915f03941ed8b696f8a9ca459ff04865719351afa755c3e03e",
+        "trajectory.txt": "12f0c33b956197475240c3fc05ec2b6e080c1e382f9a34749d2e61ba211e3900",
+        "FIXED_CHECKS.json": "47736ff9d61e7a42f576d9f298fd67b7cdef5d26b207985b12a3dc75f3171e0e"
+      }
+    }
+  ],
+  "scope": "Synthetic inputs only; variant-specific MANIFEST-v2/v4.json contain frozen source parity references."
+}

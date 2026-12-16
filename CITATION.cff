@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+title: "TGS-Planner: Trajectory-Guided Surface Mapping and Planning for Ground Robot Navigation in Multi-Level Environments"
+message: "If you use TGS-Planner in your research, please cite this software."
+type: software
+authors:
+  - family-names: Li
+    given-names: Xin
+    affiliation: "School of Geodesy and Geomatics, Wuhan University"
+  - family-names: Deng
+    given-names: Xinlian
+    affiliation: "School of Geodesy and Geomatics, Wuhan University"
+  - family-names: Li
+    given-names: Xingxing
+    affiliation: "School of Geodesy and Geomatics, Wuhan University"
+  - family-names: Sun
+    given-names: Xiao
+    email: sunxiao@whu.edu.cn
+    affiliation: "School of Geodesy and Geomatics, Wuhan University"
+  - family-names: Zhou
+    given-names: Yuxuan
+    affiliation: "School of Geodesy and Geomatics, Wuhan University"
+license: BSD-3-Clause
+keywords:
+  - traversable surfaces
+  - multi-level navigation
+  - path planning
+  - legged robots
+  - quadruped navigation
+  - LiDAR mapping

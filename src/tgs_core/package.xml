@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>tgs_core</name>
+  <version>0.3.0</version>
+  <description>Zero-ROS C++17 core for TGS-Planner: .tgs surface format, FootprintPatch boundary-aware multi-level global planner, 3-DoF drift-resilient online fusion, and C ABI.</description>
+  <maintainer email="tgs-planner@users.noreply.github.com">TGS-Planner Authors</maintainer>
+  <license>BSD-3-Clause</license>
+
+  <buildtool_depend condition="$ROS_VERSION == 1">catkin</buildtool_depend>
+  <buildtool_depend condition="$ROS_VERSION == 2">ament_cmake</buildtool_depend>
+
+  <export>
+    <build_type condition="$ROS_VERSION == 2">ament_cmake</build_type>
+  </export>
+</package>

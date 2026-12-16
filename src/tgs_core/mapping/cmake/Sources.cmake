@@ -1,0 +1,43 @@
+set(TGS_CORE_SOURCES
+  src/common/point_check.cpp
+  src/common/triangulation.cpp
+  src/common/array_io.cpp
+  src/common/surface_mesh_io.cpp
+  src/common/normals.cpp
+  src/common/hybrid_normals.cpp
+  src/common/mapping_fit.cpp
+)
+set(TGS_GLOBAL_SOURCES
+  src/common/global_footprint.cpp
+  src/common/global_planner.cpp
+  src/common/global_risk.cpp
+  src/common/global_roadmap.cpp
+  src/common/pcd_io.cpp
+  src/numerics/geometry.cpp
+  src/numerics/surface_map.cpp
+  src/numerics/global_obstacles.cpp
+)
+set(TGS_MAPPING_SOURCES
+  src/common/mapping_assembly.cpp
+  src/common/mapping_gaps.cpp
+  src/common/mapping_observed_support.cpp
+  src/common/mapping_seams.cpp
+  src/common/mapping_surface_side.cpp
+  src/common/mapping_terminal.cpp
+  src/numerics/walk_surface.cpp
+  src/numerics/mapping_authority.cpp
+  src/numerics/mapping_observed_layers.cpp
+  src/numerics/mapping_boundary.cpp
+  src/numerics/mapping_walk_enforcement.cpp
+  src/numerics/mapping_observed_walk.cpp
+  src/numerics/mapping_contacts.cpp
+  src/numerics/mapping_loft.cpp
+  src/numerics/mapping_region.cpp
+  src/numerics/mapping_source_pipeline.cpp
+  src/numerics/prepared_observations.cpp
+  src/numerics/mapping_growth.cpp
+  src/numerics/mapping_floor.cpp
+  src/numerics/mapping_floor_refit.cpp
+  src/numerics/mapping_refinement.cpp
+  src/numerics/mapping_observed_gaps.cpp
+)
