@@ -1,8 +1,6 @@
-# TGS-Planner Dual ROS 1 / ROS 2 & Local Planner Guide
+# TGS-Planner for ROS 1 Noetic
 
-TGS-Planner separates all paper geometry, graph search, and online traversability fusion into a **zero-ROS C++17 core** (`src/tgs_core`, `libtgs_nav_core.so`), wrapped by native C++17 nodes for both **ROS 1 Noetic** (`src/tgs_planner_ros`) and **ROS 2 Humble and Jazzy** (`ros2/tgs_planner_ros2`).
-
----
+The [ROS 1 Noetic package](../src/tgs_planner_ros/) provides global planning and online traversability fusion using the [shared C++17 core](../src/tgs_core/).
 
 ## 1. Build
 
@@ -16,32 +14,12 @@ bash tools/build_ros1.sh
 source devel/setup.bash
 ```
 
-### ROS 2 Jazzy (Ubuntu 24.04) or Humble (Ubuntu 22.04)
-
-```bash
-source /opt/ros/jazzy/setup.bash  # use /opt/ros/humble/setup.bash for Humble
-bash tools/build_ros2.sh
-source install_ros2/setup.bash
-ctest --test-dir build_ros2/tgs_core --output-on-failure
-```
-
-To use a previously generated map on a headless host, run
-
-```bash
-ros2 launch tgs_planner_ros2 tgs_ros2.launch.py \
-  surface_map_file:=/absolute/path/to/site.tgs map_frame:=map robot_frame:=base_link \
-  odom_topic:=/odom cloud_topic:=/points enable_fusion:=true use_rviz:=false
-```
-
-The planner and fusion nodes publish paths and sensor products. Robot drivers,
-odometry and motion control are external. To test both nodes without hardware,
-follow the [synthetic ROS 2 checks](VALIDATION.md#ros-2-validation).
-
 ---
 
 ## 2. Interactive RViz Visualization & Start / Goal Selection
 
-Both ROS 1 (`rviz/tgs_ros1.rviz`) and ROS 2 (`rviz/tgs_ros2.rviz`) render:
+The [RViz configuration](../rviz/tgs_ros1.rviz) displays the following layers.
+
 - **Elevation-colored traversable surface mesh** (blue → cyan → green → yellow → red by height),
 - **Blocked/partial boundary triangles** in translucent gray,
 - **Horizontal elevation contour lines** every `0.25 m` (makes staircases and overlapping multi-floor decks readable at a glance),
@@ -51,50 +29,45 @@ Both ROS 1 (`rviz/tgs_ros1.rviz`) and ROS 2 (`rviz/tgs_ros2.rviz`) render:
 ```bash
 # ROS 1 Noetic
 bash tools/demo_rviz_ros1.sh
-
-# ROS 2 Humble / Jazzy
-bash tools/demo_rviz_ros2.sh
 ```
-Both scripts generate a two-level staircase with an upper-landing obstacle, build `stairs.tgs`, launch the native C++17 global planner node, and open RViz preconfigured.
+The demo generates a two-level staircase with an upper-landing obstacle, builds `stairs.tgs`, launches the global planner and opens RViz.
 
 ### Three Ways to Pick Start & Goal in RViz
 1. **3D Multi-Floor Selection (`Publish Point` → `/clicked_point`)** — *Recommended for stacked/overlapping floors*:
    - Click #1 on the 3D surface mesh sets the **start** (exact XYZ selects the exact floor layer).
    - Click #2 sets the **goal** and immediately plans + publishes `/tgs/path` (and `/tgs/body_path`).
    - Click #3 starts a new start/goal pair.
-2. **Standard RViz 2D Tools (`2D Pose Estimate` → `/initialpose`, `2D Nav Goal` → `/move_base_simple/goal` or `/goal_pose`)**:
+2. **Standard RViz 2D Tools (`2D Pose Estimate` → `/initialpose`, `2D Nav Goal` → `/move_base_simple/goal`)**:
    - Automatically resolves the best-supported surface layer at `(x, y)` (preferring the live robot TF altitude if available, or the lowest walkable layer in offline RViz mode).
 3. **Reset Selection**:
    ```bash
    # ROS 1
    rostopic pub -1 /tgs/clear std_msgs/Empty "{}"
-   # ROS 2
-   ros2 topic pub --once /tgs/clear std_msgs/msg/Empty "{}"
    ```
 
 ---
 
-## 3. Unified Topic & Parameter Interface
+## 3. ROS 1 topics
 
-| Role | ROS 1 (`tgs_planner_ros`) | ROS 2 (`tgs_planner_ros2`) | Type |
-|---|---|---|---|
-| Surface + Contours | `/tgs/surface_markers` | `/tgs/surface_markers` | `MarkerArray` (latched / transient local) |
-| Start / Goal Markers | `/tgs/interaction_markers` | `/tgs/interaction_markers` | `MarkerArray` |
-| Support-Height 3D Path | `/tgs/path` | `/tgs/path` | `nav_msgs/Path` |
-| Body-Height 3D Path | `/tgs/body_path` | `/tgs/body_path` | `nav_msgs/Path` |
-| 3D Click Start/Goal | `/clicked_point` | `/clicked_point` | `PointStamped` |
-| 2D Start | `/initialpose` | `/initialpose` | `PoseWithCovarianceStamped` |
-| 2D / 3D Goal | `/move_base_simple/goal`, `/goal` | `/goal_pose`, `/goal` | `PoseStamped` |
-| Planner status | `~status` | `/tgs/status` | `std_msgs/String` |
-| Fusion diagnostics | `~diagnostics` | `/tgs/fusion_diagnostics` | `std_msgs/String` |
-| Labeled Fused Cloud | `/tgs/cloud` | `/tgs/cloud` | `PointCloud2` (`x,y,z,support,low_obstacle`) |
-| Filtered Obstacles | `/tgs/obstacles` | `/tgs/obstacles` | `PointCloud2` (`xyz`) |
-| Confirmed Pit Exclusions (Eq. 13) | `/tgs/exclusions` | `/tgs/exclusions` | `PointCloud2` (`xyz`) |
-| Local Reference Window | `/tgs/reference` | `/tgs/reference` | `nav_msgs/Path` |
+| Role | ROS 1 (`tgs_planner_ros`) | Type |
+|---|---|---|
+| Surface + Contours | `/tgs/surface_markers` | `MarkerArray` (latched) |
+| Start / Goal Markers | `/tgs/interaction_markers` | `MarkerArray` |
+| Support-Height 3D Path | `/tgs/path` | `nav_msgs/Path` |
+| Body-Height 3D Path | `/tgs/body_path` | `nav_msgs/Path` |
+| 3D Click Start/Goal | `/clicked_point` | `PointStamped` |
+| 2D Start | `/initialpose` | `PoseWithCovarianceStamped` |
+| 2D / 3D Goal | `/move_base_simple/goal`, `/goal` | `PoseStamped` |
+| Planner status | `~status` | `std_msgs/String` |
+| Fusion diagnostics | `~diagnostics` | `std_msgs/String` |
+| Labeled Fused Cloud | `/tgs/cloud` | `PointCloud2` (`x,y,z,support,low_obstacle`) |
+| Filtered Obstacles | `/tgs/obstacles` | `PointCloud2` (`xyz`) |
+| Confirmed Pit Exclusions (Eq. 13) | `/tgs/exclusions` | `PointCloud2` (`xyz`) |
+| Local Reference Window | `/tgs/reference` | `nav_msgs/Path` |
 
 ---
 
-### ROS 1 and ROS 2 input and reset behavior
+### Input and reset behavior
 
 - Set RViz's fixed frame to `map_frame`. Nonempty frame IDs on `/initialpose`,
   `/clicked_point`, `/goal` and the RViz goal topic must match it. For pose goals the
@@ -105,7 +78,7 @@ Both scripts generate a two-level staircase with an upper-landing obstacle, buil
 - For clouds already in the map frame, publish `Odometry` with the
   body position expressed in that same frame. For sensor-frame clouds, provide
   TF from the sensor into the map and robot frames. ROS 1 requests the scan
-  timestamp first and falls back to the latest TF. ROS 2 uses the latest TF.
+  timestamp first and falls back to the latest TF.
 - On `/tgs/clear` or a failed plan, the planner publishes empty support and body
   paths and deletes the RViz line on `/tgs/path_marker`. Fusion publishes an
   empty `/tgs/reference` and stops producing route-dependent outputs until the next
@@ -113,7 +86,7 @@ Both scripts generate a two-level staircase with an upper-landing obstacle, buil
 - The ROS 1 service `/tgs_global_planner/cancel` (`std_srvs/Trigger`) also invalidates
   the route. The asynchronous worker discards obsolete results. Without a route,
   Noetic still reports filtered returns as obstacles and resets `/tgs/terrain_direct`
-  to false. The ROS 2 node waits for a new route before publishing fused scans.
+  to false.
 
 ---
 
@@ -131,7 +104,7 @@ To include an external local planner, follow the
 and use its [launch file](../examples/local_planners/scan_planner/tgs_scan.launch)
 in place of the command above. The launch connects the complete body-height
 path, body and sensor odometry, and filtered obstacles to SCAN. It starts no
-velocity bridge. ROS 2 provides the native TGS planning and fusion nodes.
+velocity bridge.
 
 Check the selected footprint radius before use. The global planner can retry
 a 0.30 m request at 0.20 m and 0.15 m. Set the planner parameter

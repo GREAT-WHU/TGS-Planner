@@ -12,17 +12,16 @@
 [![Project Page](https://img.shields.io/badge/Project-Homepage-0d9488?style=flat-square)](docs/index.html)
 [![C++17](https://img.shields.io/badge/C%2B%2B-17-2563eb?style=flat-square)](#quick-start)
 [![ROS 1](https://img.shields.io/badge/ROS%201-Noetic-334155?style=flat-square)](docs/ROS_GUIDE.md)
-[![ROS 2](https://img.shields.io/badge/ROS%202-Humble%20%7C%20Jazzy-0284c7?style=flat-square)](docs/ROS_GUIDE.md)
 [![License](https://img.shields.io/badge/License-BSD--3--Clause-ea580c?style=flat-square)](LICENSE)
 
-**`main` · Full development tree** &nbsp;|&nbsp; [`ros1` · Noetic](https://github.com/DXL-robotlab/TGS-Planner/tree/ros1) &nbsp;|&nbsp; [`ros2` · Humble and Jazzy](https://github.com/DXL-robotlab/TGS-Planner/tree/ros2)
+[`main` · Full development tree](https://github.com/DXL-robotlab/TGS-Planner/tree/main) &nbsp;|&nbsp; **`ros1` · Noetic** &nbsp;|&nbsp; [`ros2` · Humble and Jazzy](https://github.com/DXL-robotlab/TGS-Planner/tree/ros2)
 
 <p align="center">
   <img src="docs/static/images/fig1_teaser.png" width="96%" alt="TGS-Planner Overview">
 </p>
 
 **[Project Homepage (`docs/index.html`)](docs/index.html)** &nbsp;|&nbsp;
-**[ROS 1/2 Guide](docs/ROS_GUIDE.md)** &nbsp;|&nbsp;
+**[ROS 1 Guide](docs/ROS_GUIDE.md)** &nbsp;|&nbsp;
 **[SLAM Import Guide](docs/SLAM_GUIDE.md)** &nbsp;|&nbsp;
 **[Real-World Demos](docs/index.html#videos)** &nbsp;|&nbsp;
 **[Citation](#citation)**
@@ -48,10 +47,9 @@
   - **Boundary-Aware Multi-Level Global Routing**: Exact clipped-triangle **`FootprintPatch`** support over partial boundary cells, quadratic boundary repulsion from drop-off edges, zero-allocation clearance BFS, **$O(V+E)$ reverse Dial geodesic lower-bound A\* heuristic** (7–9× speedup on 70k–140k cell maps), `PlanInGoalRegion`, strict same-floor vertical goal-snap guard (`max_goal_snap_z = 0.16 m`), and structured `Diagnose` / `SuggestContact` diagnostics.
   - **Drift-Resilient Prior–Live Traversability Fusion**: OpenMP-accelerated 3-DoF `(bz, gx, gy)` MSAC drift alignment, low-obstacle separation (`tau_obs = 5 cm`), map-backed `.tgs` step-link riser matching + 2D PCA risers, 4-neighbor cliff-safe interior pinhole bridging, off-route sheet continuity, multi-frame 3D ray-piercing missing-support exclusion, bounded multi-level landing handoff, and near-field temporal speckle filtering.
   - **Clean `extern "C"` ABI (`c_api.h`)**: Exposes both `SurfacePlanner` and `OnlineFusionEngine` to Python (`python/tgs_py`) with zero-copy NumPy buffers (`< 1 ms` per frame in Python).
-- **Dual Native C++17 ROS 1 & ROS 2 Support + Interactive RViz 1 / RViz 2**
+- **ROS 1 nodes and RViz**
   - **ROS 1 Noetic (`src/tgs_planner_ros`)** provides global planning, online fusion and offline replay. The [SCAN-Planner example](examples/local_planners/scan_planner/) connects a separately installed local planner to the body-height path, poses and filtered obstacles.
-  - **ROS 2 Humble and Jazzy (`ros2/tgs_planner_ros2`)** provide native `rclcpp` nodes for global planning and online fusion.
-  - **Interactive RViz Visualization (`rviz/tgs_ros1.rviz`, `rviz/tgs_ros2.rviz`)**: Elevation-colored traversable mesh, blocked faces, `0.25 m` elevation contour lines, 3D **Publish Point (`/clicked_point`)** across overlapping floors, and standard 2D `/initialpose` + `/move_base_simple/goal` (`/goal_pose`).
+  - Open [the RViz configuration](rviz/tgs_ros1.rviz) to inspect surface height, blocked faces and contours. Use **Publish Point** twice to select a start and goal across floors.
 - **SLAM-Agnostic & Local-Planner-Agnostic**
   - Built-in rosbag importer (`python3 -m tgs_py from-bag`) supporting **FAST-LIO2, Point-LIO, DLIO, Classic LOAM / A-LOAM / F-LOAM, LIO-SAM, Lightning-LM, KISS-ICP, RTAB-Map ICP, HDL-Graph-SLAM, Livox Mid-360S**, and generic `PointCloud2 + Odometry` (ROS 1 `.bag` & ROS 2 `rosbag2`), automatic world-frame rotations, LZF `binary_compressed` PCD support, and density-mode `--sensor-height auto`.
 
@@ -62,21 +60,19 @@
 ```text
 TGS-Planner/
 ├── src/
-│   ├── tgs_core/               # Zero-ROS C++17 core: v4 surface mapper (tgs_build), SurfacePlanner, OnlineFusionEngine, C ABI & 8 unit tests
-│   └── tgs_planner_ros/        # Native C++17 ROS 1 Noetic nodes (tgs_global_planner_node, tgs_online_fusion_node, tgs_bag_bench)
-├── ros2/
-│   └── tgs_planner_ros2/       # ROS 2 Humble / Jazzy nodes, launch file and headless integration tests
+│   ├── tgs_core/               # C++17 mapper, navigation core, C API and tests
+│   └── tgs_planner_ros/        # Noetic nodes, launch file, offline benchmark and tests
 ├── python/tgs_py/              # Zero-copy ctypes bindings + unified CLI (build/pack/inspect/audit/diagnose/plan/verify/from-bag)
-├── rviz/                       # Preconfigured RViz 1 (tgs_ros1.rviz) & RViz 2 (tgs_ros2.rviz)
+├── rviz/tgs_ros1.rviz          # RViz configuration
 ├── examples/
-│   ├── synthetic_stairs/       # Instant two-level staircase generator (no robot or bag needed)
-│   ├── slam/                   # Raw-LiDAR KISS-ICP -> TGS pipeline
-│   └── local_planners/scan_planner/  # ROS 1 launch example for external SCAN-Planner
-├── tools/                      # One-command builds (build_core.sh, build_ros1.sh, build_ros2.sh), RViz demos & validation suite
+│   ├── synthetic_stairs/       # Generate a map and trajectory for tests
+│   ├── slam/                   # External KISS-ICP odometry example
+│   └── local_planners/scan_planner/  # Connect an external SCAN-Planner installation
+├── tools/                      # build_core.sh, build_ros1.sh and demo_rviz_ros1.sh
 └── docs/
     ├── index.html              # GitHub Pages interactive project homepage (figures + 13 real-world videos)
-    ├── ROS_GUIDE.md            # Complete ROS 1/2 topics, RViz usage, and external local planner integration
-    ├── VALIDATION.md           # Test coverage, replay options and label comparisons
+    ├── ROS_GUIDE.md            # ROS 1 topics, frames and RViz controls
+    ├── VALIDATION.md           # Test coverage and recording results
     └── SLAM_GUIDE.md           # Supported SLAM front-ends and rosbag import guide
 ```
 
@@ -86,12 +82,11 @@ TGS-Planner/
 
 ## Quick Start
 
-The default `main` branch includes both ROS packages. For a single ROS version,
-replace `main` below with `ros1` or `ros2`. All three branches include the
-mapper, navigation core and Python tools.
+This branch includes the ROS 1 Noetic nodes, mapper, navigation core and Python tools.
+If you build more than one ROS distribution, use a separate clone and shell for each.
 
 ```bash
-git clone --branch main https://github.com/DXL-robotlab/TGS-Planner.git
+git clone --branch ros1 https://github.com/DXL-robotlab/TGS-Planner.git
 cd TGS-Planner
 ```
 
@@ -99,8 +94,8 @@ Run the commands below from the repository root in Bash. Choose the build that f
 
 | What you have | Install | Build |
 |---|---|---|
-| An existing `.tgs` map for ROS 1 or ROS 2 | Common tools and your chosen ROS version | Navigation only |
-| A registered cloud and trajectory, or the synthetic staircase demo | Common tools, mapper dependencies and your chosen ROS version (if any) | Full build |
+| An existing `.tgs` map | Common tools and ROS 1 | Navigation only |
+| A registered cloud and trajectory, or the synthetic staircase demo | Common tools, mapper dependencies and ROS 1 for the nodes | Full build |
 
 ### 1. Install dependencies
 
@@ -109,30 +104,6 @@ Run the commands below from the repository root in Bash. Choose the build that f
 ```bash
 sudo apt-get update
 sudo apt-get install -y build-essential cmake pkg-config libeigen3-dev zlib1g-dev
-```
-
-**ROS 2** on Ubuntu 24.04 (Jazzy) or 22.04 (Humble), including ARM64
-
-First enable the official ROS 2 apt repository for [Jazzy](https://docs.ros.org/en/jazzy/Installation/Ubuntu-Install-Debs.html)
-or [Humble](https://docs.ros.org/en/humble/Installation/Ubuntu-Install-Debs.html).
-Use a fresh shell for each ROS distribution.
-
-```bash
-distro=jazzy  # Use distro=humble on Ubuntu 22.04
-sudo apt-get update
-sudo apt-get install -y python3-colcon-common-extensions \
-  ros-$distro-ros-base ros-$distro-ament-cmake ros-$distro-rclcpp \
-  ros-$distro-geometry-msgs ros-$distro-nav-msgs ros-$distro-sensor-msgs \
-  ros-$distro-std-msgs ros-$distro-visualization-msgs \
-  ros-$distro-tf2 ros-$distro-tf2-ros ros-$distro-tf2-geometry-msgs \
-  ros-$distro-launch ros-$distro-launch-ros ros-$distro-ros2launch
-source /opt/ros/$distro/setup.bash
-
-# For the headless ROS 2 regression tests
-sudo apt-get install -y python3-numpy ros-$distro-rclpy ros-$distro-tf2-ros-py
-
-# Optional on a machine with a graphical desktop
-# sudo apt-get install -y ros-$distro-rviz2
 ```
 
 **ROS 1 Noetic** on Ubuntu 20.04
@@ -179,21 +150,6 @@ For offline setup, set `TGS_DOWNLOADS` to an absolute directory containing
 
 ### 2. Build
 
-**ROS 2 navigation only** with a prebuilt map
-
-```bash
-TGS_BUILD_MAPPER=0 bash tools/build_ros2.sh
-source install_ros2/setup.bash
-ctest --test-dir build_ros2/tgs_core --output-on-failure
-ros2 launch tgs_planner_ros2 tgs_ros2.launch.py \
-  surface_map_file:=/absolute/path/to/site.tgs use_rviz:=false \
-  odom_topic:=/odom cloud_topic:=/points
-```
-
-Replace the map path and input topics with your own. The launch starts the global planner
-and online fusion. See the [ROS guide](docs/ROS_GUIDE.md) for frames and input formats.
-Use `enable_fusion:=false` for planning alone.
-
 **ROS 1 navigation only** with a prebuilt map
 
 ```bash
@@ -212,21 +168,15 @@ bash tools/build_core.sh
 source /opt/ros/noetic/setup.bash
 bash tools/build_ros1.sh
 source devel/setup.bash
-
-# C. ROS 2 Jazzy or Humble with the ROS environment sourced as above
-bash tools/build_ros2.sh
-source install_ros2/setup.bash
-ctest --test-dir build_ros2/tgs_core --output-on-failure
+devel/lib/tgs_core/tgs_core_tests
 ```
 
-In a new ROS 2 shell, source `/opt/ros/jazzy/setup.bash` (or `/opt/ros/humble/setup.bash`)
-and `install_ros2/setup.bash` again. The core CTest runs eight checks.
-The headless node tests below also exercise interactions between the planner and fusion.
+For a new shell, source `/opt/ros/noetic/setup.bash` and `devel/setup.bash` again.
 
 ### 3. Instant Synthetic Staircase Demo (Zero External Data Required)
 
 ```bash
-# Pure Python CLI + C++17 Core (works with Option A, B, or C)
+# Pure Python CLI + C++17 Core (works with either full build)
 export PYTHONPATH=$PWD/python:$PYTHONPATH
 python3 examples/synthetic_stairs/generate_stairs.py --out /tmp/tgs_demo
 python3 -m tgs_py build --pcd /tmp/tgs_demo/map.pcd --trajectory /tmp/tgs_demo/trajectory.txt \
@@ -238,31 +188,20 @@ python3 -m tgs_py verify /tmp/tgs_demo/stairs.tgs --route /tmp/tgs_demo/route.js
 python3 -m tgs_py audit /tmp/tgs_demo/stairs.tgs --trajectory /tmp/tgs_demo/trajectory.txt --sensor-height 0.48 --radius 0.30 --check-route
 ```
 
-For **headless integration tests**, choose the command for your build.
-The [Noetic suite](src/tgs_planner_ros/test/test_navigation_ros1.py) starts a
-private local master. The [Humble / Jazzy suite](ros2/tgs_planner_ros2/test/test_navigation.py)
-picks a separate localhost ROS domain. Each suite launches both nodes, publishes
-synthetic sensor and goal messages, and shuts down its own processes.
+After a full ROS 1 build, use the staircase map to test both nodes without hardware.
+The [Noetic integration suite](src/tgs_planner_ros/test/test_navigation_ros1.py) starts a private local ROS master. It shuts down the test nodes when finished.
 
 ```bash
-# ROS 1 Noetic
 python3 src/tgs_planner_ros/test/test_navigation_ros1.py /tmp/tgs_demo/stairs.tgs
-
-# ROS 2 Humble / Jazzy
-python3 ros2/tgs_planner_ros2/test/test_navigation.py /tmp/tgs_demo/stairs.tgs
 ```
 
-For an interactive 3D demo, run the RViz script for your ROS version.
+For an interactive demo on a machine with RViz installed, run
 
 ```bash
-# ROS 1 Noetic
 bash tools/demo_rviz_ros1.sh
-
-# ROS 2 Humble / Jazzy
-bash tools/demo_rviz_ros2.sh
 ```
 
-In RViz, click **Publish Point** (`/clicked_point`) twice anywhere on the 3D surface (even across stacked floors) to set Start → Goal and plan immediately, or use **2D Pose Estimate** (`/initialpose`) + **2D Nav Goal** (`/move_base_simple/goal` or `/goal_pose`).
+In RViz, click **Publish Point** (`/clicked_point`) twice anywhere on the 3D surface (even across stacked floors) to set Start → Goal and plan immediately, or use **2D Pose Estimate** (`/initialpose`) + **2D Nav Goal** (`/move_base_simple/goal`).
 
 ### 4. Import Your Own SLAM Map / Rosbag
 
@@ -327,8 +266,6 @@ The two-floor run used a prebuilt map and both recording segments. The remaining
 | **Standalone C++17 core and mapper** | WSL2 x86_64 and Jetson ARM64 | 3/3 mapper tests, 9/9 strict synthetic cases, one core CTest with 8/8 checks, Python staircase pipeline |
 | **ROS 1 Noetic** | WSL2 x86_64 and Jetson ARM64 | Both TGS nodes and offline benchmark built, 8/8 core checks passed. The updated nodes passed 8/8 headless integration tests on WSL2. |
 | **Offline Go2 replay** | Jetson ARM64 | 531/531 labeled frames, 1/1 route planned. See the comparison above. |
-| **ROS 2 Humble** | WSL2 x86_64, Conda Humble | Both nodes built, 8/8 core checks and 7/7 headless integration tests passed |
-| **ROS 2 Jazzy** | Jetson AGX Orin, Ubuntu 24.04 ARM64 | Full build, 3/3 mapper tests, 8/8 core checks and 7/7 headless integration tests. [Replay of 531 exported frames](docs/VALIDATION.md#ros-2-validation) |
 | **[SCAN-Planner example](examples/local_planners/scan_planner/)** | ROS 1, WSL2 x86_64 | Synthetic inputs and a locally installed SCAN build produced a B-spline trajectory. No robot motion was tested. |
 | **Multi-SLAM Front-Ends (`from-bag`)** | ARM64 & x86_64 | **PASS** — FAST-LIO2, Point-LIO, DLIO, LOAM, RTAB-Map ICP, Lightning-LM, KISS-ICP, HDL |
 

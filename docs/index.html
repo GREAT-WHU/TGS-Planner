@@ -34,7 +34,7 @@
       <div class="hero-header">
         <div class="venue-row">
           <span class="pill pill-teal">Open-Source Release</span>
-          <span class="pill pill-slate">C++17 &middot; ROS 1 Noetic &middot; ROS 2 Humble / Jazzy &middot; Python</span>
+          <span class="pill pill-slate">C++17 &middot; ROS 1 Noetic &middot; Python</span>
           <span class="pill pill-amber">Verified on Jetson Orin Nano &amp; Unitree Go2</span>
         </div>
 
@@ -66,7 +66,7 @@
             <span>&#128218;</span> Method Walkthrough
           </a>
           <a class="btn btn-outline" href="ROS_GUIDE.md">
-            <span>&#9881;</span> ROS 1/2 Guide
+            <span>&#9881;</span> ROS 1 Guide
           </a>
           <a class="btn btn-outline" href="SLAM_GUIDE.md">
             <span>&#128506;</span> SLAM Import Guide
@@ -633,14 +633,13 @@
       <div class="section-head">
         <span class="section-eyebrow">Open-Source Release</span>
         <h2>Build &amp; Quick Start</h2>
-        <p>The <a href="https://github.com/DXL-robotlab/TGS-Planner/tree/main">main branch</a> includes both ROS packages. Choose <a href="https://github.com/DXL-robotlab/TGS-Planner/tree/ros1">ros1</a> for Noetic or <a href="https://github.com/DXL-robotlab/TGS-Planner/tree/ros2">ros2</a> for Humble and Jazzy.</p>
+        <p>This branch contains the ROS 1 Noetic nodes. See the <a href="https://github.com/DXL-robotlab/TGS-Planner/blob/ros1/README.md#quick-start">installation instructions</a> or open the <a href="https://github.com/DXL-robotlab/TGS-Planner/tree/main">full development tree</a>.</p>
       </div>
 
       <div data-tab-group="quickstart">
         <div class="tab-bar">
           <button class="tab-btn active" data-tab="core">Zero-ROS C++17</button>
           <button class="tab-btn" data-tab="ros1">ROS 1 Noetic</button>
-          <button class="tab-btn" data-tab="ros2">ROS 2 Humble / Jazzy</button>
           <button class="tab-btn" data-tab="python">Python CLI (tgs_py)</button>
         </div>
 
@@ -675,19 +674,6 @@ bash tools/demo_rviz_ros1.sh
 
 # Run C++17 unit tests + synthetic stairs E2E + optional local rosbag benchmarks
 bash tools/run_full_validation.sh</pre>
-          </div>
-        </div>
-
-        <div class="tab-panel" data-panel="ros2">
-          <div class="code-card">
-            <button class="copy-btn" data-copy-target="code-ros2">Copy</button>
-            <pre id="code-ros2"># Install the ROS 2 and mapper dependencies from the README first
-source /opt/ros/jazzy/setup.bash  # Use /opt/ros/humble/setup.bash on Ubuntu 22.04
-bash tools/build_ros2.sh
-source install_ros2/setup.bash
-
-# Launch interactive RViz 2 demo
-bash tools/demo_rviz_ros2.sh</pre>
           </div>
         </div>
 
