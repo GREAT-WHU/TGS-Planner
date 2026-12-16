@@ -296,6 +296,12 @@ class TgsGlobalPlannerNode {
     empty.header.stamp = stamp;
     path_pub_.publish(empty);
     support_path_pub_.publish(empty);
+    visualization_msgs::Marker line;
+    line.header = empty.header;
+    line.ns = "tgs_global_path";
+    line.id = 0;
+    line.action = visualization_msgs::Marker::DELETE;
+    path_marker_pub_.publish(line);
   }
 
   double Resolve2DHeightLocked(double x, double y, double hint_z) const {
@@ -336,6 +342,7 @@ class TgsGlobalPlannerNode {
     ts.data = now;
     cancel_stamp_pub_.publish(ts);
     PublishEmptyPath(now);
+    PublishInteractionMarkers(has_custom_start_ ? &custom_start_ : nullptr, nullptr, "");
     PublishStatus("cancelled", "goal cancelled");
     res.success = true;
     res.message = "TGS global plan cancelled";
@@ -344,6 +351,11 @@ class TgsGlobalPlannerNode {
 
   void InitialPoseCallback(const geometry_msgs::PoseWithCovarianceStamped::ConstPtr& msg) {
     if (!msg || !IsFinite(msg->pose.pose.position)) return;
+    if (!msg->header.frame_id.empty() && msg->header.frame_id != map_frame_) {
+      ROS_WARN("TGS ignored /initialpose in frame '%s' (expected '%s')",
+               msg->header.frame_id.c_str(), map_frame_.c_str());
+      return;
+    }
     std::lock_guard<std::mutex> lock(mutex_);
     if (!planner_) return;
     const double z = Resolve2DHeightLocked(msg->pose.pose.position.x,
@@ -450,6 +462,8 @@ class TgsGlobalPlannerNode {
     }
 
     if (!have_start) {
+      PublishEmptyPath(ros::Time::now());
+      PublishInteractionMarkers(nullptr, nullptr, "");
       ROS_WARN("TGS global planner: neither TF (%s -> %s) nor RViz /initialpose is set",
                map_frame_.c_str(), robot_frame_.c_str());
       PublishStatus("error", "robot TF unavailable and no /initialpose set");

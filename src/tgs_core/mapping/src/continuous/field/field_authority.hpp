@@ -1,5 +1,6 @@
 #pragma once
 #include "observed_models.hpp"
+#include <cstdint>
 #include <memory>
 namespace trajectory_surface {
 struct FieldContext {tgs::Point plane{{0,0,0}};double minimum_height=0,maximum_height=0;std::size_t original_component=tgs::observed_models::no_id;};

@@ -10,11 +10,12 @@ library sources.
 | Library | Use | Upstream license |
 | --- | --- | --- |
 | [GEOS 3.13.1](https://libgeos.org/) | Polygon operations and intersections | [LGPL 2.1 or later](https://github.com/libgeos/geos/blob/3.13.1/COPYING) |
+| [Eigen 3.3.7](https://gitlab.com/libeigen/eigen/-/tree/3.3.7) | ARM64 mapper plane fitting | [MPL 2.0 and per-file notices](https://eigen.tuxfamily.org/index.php?title=Main_Page#License) |
 | [Qhull 2019.1](https://github.com/qhull/qhull/tree/2019.1) | Reentrant hull and Delaunay routines | [Qhull license](https://github.com/qhull/qhull/blob/2019.1/COPYING.txt) |
 
 [`setup_mapper_deps.sh`](tools/setup_mapper_deps.sh) retrieves pinned archives
-on request, verifies their SHA-256 hashes and installs shared libraries outside
-this source tree by default. It saves the upstream license texts under
+on request, verifies their SHA-256 hashes and installs shared libraries and
+ARM64 mapper headers outside this source tree by default. It saves notices under
 `share/licenses/tgs-deps` in the installation prefix. Anyone redistributing
 libraries or binaries must review the corresponding license and source
 requirements. See the [mapper notes](src/tgs_core/mapping/THIRD_PARTY_NOTICES.md).

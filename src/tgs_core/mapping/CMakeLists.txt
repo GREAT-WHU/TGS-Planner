@@ -38,9 +38,23 @@ if(BUILD_TESTING)
 endif()
 
 if(DEFINED ENV{TGS_DEPS_PREFIX})
-  list(PREPEND CMAKE_PREFIX_PATH "$ENV{TGS_DEPS_PREFIX}")
-elseif(EXISTS "$ENV{HOME}/.local/tgs-deps/geos-3.13.1-qhull-2019.1")
-  list(PREPEND CMAKE_PREFIX_PATH "$ENV{HOME}/.local/tgs-deps/geos-3.13.1-qhull-2019.1")
+  set(TGS_MAPPER_DEPS "$ENV{TGS_DEPS_PREFIX}")
+else()
+  set(TGS_MAPPER_DEPS "$ENV{HOME}/.local/tgs-deps/geos-3.13.1-qhull-2019.1")
+endif()
+list(PREPEND CMAKE_PREFIX_PATH "${TGS_MAPPER_DEPS}")
+
+# The ARM64 reference uses Eigen 3.3.7. Different SVD rounding in 3.4
+# can reorder edge candidates on nearly coplanar surfaces.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
+  set(TGS_ARM_EIGEN "${TGS_MAPPER_DEPS}/include/eigen-3.3.7")
+  if(EXISTS "${TGS_ARM_EIGEN}/Eigen/Core")
+    # The mapper is a separate CMake project. ROS and the navigation core
+    # continue to use the system Eigen installation.
+    include_directories(BEFORE "${TGS_ARM_EIGEN}")
+  elseif(NOT Eigen3_VERSION VERSION_EQUAL "3.3.7")
+    message(FATAL_ERROR "ARM64 mapping requires Eigen 3.3.7. Run bash tools/setup_mapper_deps.sh.")
+  endif()
 endif()
 find_package(GEOS 3.13.1 EXACT CONFIG REQUIRED)
 find_path(TGS_QHULL_INCLUDE NAMES libqhull_r/qhull_ra.h)

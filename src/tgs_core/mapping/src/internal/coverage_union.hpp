@@ -9,6 +9,7 @@
 #include <limits>
 #include <boost/geometry/geometries/point.hpp>
 #include <boost/geometry/geometries/box.hpp>
+#include <boost/geometry/strategies/strategies.hpp>
 #include <boost/geometry/index/rtree.hpp>
 
 namespace tgs_coverage_candidate {

@@ -1,0 +1,15 @@
+{
+  "platform": "aarch64",
+  "toolchain": "Ubuntu 24.04, GCC 13.3, Eigen 3.3.7, PCL 1.14, GEOS 3.13.1, Qhull 2019.1",
+  "overrides": {
+    "control_large_gap": {
+      "map/cell_field_source_planes.npy": "0c7675c686565f43f8a8e3e98d7bf1723c57dfa2159b85bfe735aa95050deecb",
+      "map/full_authority_path.npy": "96d8c136a3ca91397ab62f220a57179edb41eb45991dde66bb03d387cba6109e",
+      "map/legacy_ground_path.npy": "8ad5cb37ed6066de4693f504890b002f0dc7cb141f5c192c27580686b753df67",
+      "map/noncarring_field_source_planes.npy": "2cf59dad8d95fb728c266e76a054a56e13d87fd83f0d78109eff971b88fc9725",
+      "map/recorded_patch_planes.npy": "04ccf27525bcb1e2d649b8620edfa7aa9151576e1745893d21f7f8db5f6fc43e",
+      "map/walk_binding_metrics.npy": "20c3cb2eee7a64ed11338c60556b49f0e8095a7147df760b6935b539c6e2924c",
+      "map/walk_binding_planes.npy": "dc719fde37f62033202842c2b2edf1bd6ca386caf8a80ea25845020d57c76422"
+    }
+  }
+}

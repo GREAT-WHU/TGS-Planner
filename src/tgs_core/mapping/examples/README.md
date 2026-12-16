@@ -28,8 +28,19 @@ python3 "$mapper/tools/validate_map.py" "$work/run/control_clean"
 The runner verifies the fixture hashes and chooses the CPU architecture
 automatically. `MANIFEST-v4.json` holds the frozen x86_64 reference.
 `ARM64-v4.json` records only the files whose hashes differ on the Jetson
-with GCC 9.4. Triangles, owners, costs, cost status and evidence links share
-one reference. Every run checks the native array structure and compares
+with Ubuntu 20.04 and GCC 9.4. On Ubuntu 24.04 ARM64, the runner applies
+[`ARM64-Noble-v4.json`](smoke/ARM64-Noble-v4.json) before starting the mapper.
+The Ubuntu 24.04 profile changes seven float64 array digests for
+`control_large_gap`. We verified the archived arrays against the original
+ARM64 digests. The maximum absolute element difference was 7.55 × 10⁻¹⁵.
+All other 407 file digests matched the original ARM64 profile. Use
+`--reference aarch64` or `--reference aarch64-noble` to select a profile explicitly.
+
+The ARM64 mapper uses Eigen 3.3.7 headers from the dependency setup.
+Eigen 3.4 changed the ordering of nearly equal edge candidates in
+`control_discontinuous_trace`, which changed two triangles and two link types.
+All profiles require identical triangles, owners, costs, cost status and
+evidence links. Every run checks the native array structure and compares
 vertices to the same frozen x86_64 coordinates in `vertices-v4.npz` with an
 absolute tolerance of 1e-8 m. Only the vertex file may differ from the selected
 hashes in normal mode. With `--strict` its SHA-256 must also match.

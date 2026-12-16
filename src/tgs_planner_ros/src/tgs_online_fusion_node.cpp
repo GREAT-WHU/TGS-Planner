@@ -55,8 +55,6 @@ struct CloudJob {
   std::vector<RawReturn> returns;
   bool tagged = false;
   std::uint32_t route_id = 0;
-  std::vector<Eigen::Vector3d> new_support_route;
-  bool route_changed = false;
 };
 
 class TgsOnlineFusionNode {
@@ -149,6 +147,12 @@ class TgsOnlineFusionNode {
     if (msg->poses.size() < 2) {
       pending_support_route_.clear();
       route_dirty_ = true;
+      nav_msgs::Path empty;
+      empty.header = msg->header;
+      ref_pub_.publish(empty);
+      std_msgs::Bool terrain;
+      terrain.data = false;
+      terrain_direct_pub_.publish(terrain);
       return;
     }
 
@@ -180,11 +184,6 @@ class TgsOnlineFusionNode {
     {
       std::lock_guard<std::mutex> lock(state_mutex_);
       job.route_id = route_id_;
-      if (route_dirty_) {
-        job.new_support_route = pending_support_route_;
-        job.route_changed = true;
-        route_dirty_ = false;
-      }
     }
     {
       std::lock_guard<std::mutex> lock(worker_mutex_);
@@ -219,7 +218,11 @@ class TgsOnlineFusionNode {
   }
 
   void CloudCallback(const sensor_msgs::PointCloud2::ConstPtr& msg) {
-    if (!msg || msg->width * msg->height == 0 || msg->is_bigendian) return;
+    if (!msg || !msg->width || !msg->height || msg->is_bigendian) return;
+    const std::size_t point_step = msg->point_step;
+    const std::size_t row_step = msg->row_step;
+    if (point_step < sizeof(float) || !row_step || msg->width > row_step / point_step ||
+        msg->height > msg->data.size() / row_step) return;
 #ifdef TGS_HAS_LIVOX_MSG
     if (prefer_livox_tagged_) {
       std::lock_guard<std::mutex> lock(state_mutex_);
@@ -229,21 +232,27 @@ class TgsOnlineFusionNode {
       }
     }
 #endif
-    int off_x = -1, off_y = -1, off_z = -1, off_tag = -1;
+    std::size_t off_x = point_step, off_y = point_step, off_z = point_step, off_tag = point_step;
     for (const auto& f : msg->fields) {
-      if (f.name == "x" && f.datatype == sensor_msgs::PointField::FLOAT32) off_x = f.offset;
-      else if (f.name == "y" && f.datatype == sensor_msgs::PointField::FLOAT32) off_y = f.offset;
-      else if (f.name == "z" && f.datatype == sensor_msgs::PointField::FLOAT32) off_z = f.offset;
-      else if (f.name == "tag" && f.datatype == sensor_msgs::PointField::UINT8) off_tag = f.offset;
+      if (f.name == "tag" && f.datatype == sensor_msgs::PointField::UINT8) {
+        if (f.count != 1 || f.offset >= point_step) return;
+        off_tag = f.offset;
+      }
+      if (f.datatype != sensor_msgs::PointField::FLOAT32 || f.count != 1 ||
+          f.offset > point_step - sizeof(float)) continue;
+      if (f.name == "x") off_x = f.offset;
+      else if (f.name == "y") off_y = f.offset;
+      else if (f.name == "z") off_z = f.offset;
     }
-    if (off_x < 0 || off_y < 0 || off_z < 0) return;
+    if (off_x == point_step || off_y == point_step || off_z == point_step) return;
 
     CloudJob job;
     job.stamp = msg->header.stamp;
     job.sensor_frame = msg->header.frame_id;
-    job.tagged = off_tag >= 0;
+    job.tagged = off_tag != point_step;
 
-    tf2::Transform t_map, t_robot;
+    tf2::Transform t_map = tf2::Transform::getIdentity();
+    tf2::Transform t_robot = tf2::Transform::getIdentity();
     bool apply_tf = false;
     if (cloud_is_registered_ || msg->header.frame_id == map_frame_) {
       std::lock_guard<std::mutex> lock(state_mutex_);
@@ -272,25 +281,28 @@ class TgsOnlineFusionNode {
 
     const std::size_t n = static_cast<std::size_t>(msg->width) * msg->height;
     job.returns.reserve(n);
-    for (std::size_t i = 0; i < n; ++i) {
-      const auto* ptr = msg->data.data() + i * msg->point_step;
-      float x, y, z;
-      std::memcpy(&x, ptr + off_x, 4);
-      std::memcpy(&y, ptr + off_y, 4);
-      std::memcpy(&z, ptr + off_z, 4);
-      if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) continue;
-      const std::uint8_t tag = job.tagged ? ptr[off_tag] : 0U;
-      if (apply_tf) {
-        const tf2::Vector3 src(x, y, z);
-        const tf2::Vector3 bp = t_robot * src;
-        const tf2::Vector3 mp = t_map * src;
-        job.returns.push_back({Eigen::Vector3f(bp.x(), bp.y(), bp.z()),
-                               Eigen::Vector3d(mp.x(), mp.y(), mp.z()), tag});
-      } else {
-        job.returns.push_back({Eigen::Vector3f(static_cast<float>(x - job.body_map.x()),
-                                               static_cast<float>(y - job.body_map.y()),
-                                               static_cast<float>(z - job.body_map.z())),
-                               Eigen::Vector3d(x, y, z), tag});
+    for (std::size_t row = 0; row < msg->height; ++row) {
+      const auto* row_data = msg->data.data() + row * row_step;
+      for (std::size_t col = 0; col < msg->width; ++col) {
+        const auto* ptr = row_data + col * point_step;
+        float x, y, z;
+        std::memcpy(&x, ptr + off_x, sizeof(float));
+        std::memcpy(&y, ptr + off_y, sizeof(float));
+        std::memcpy(&z, ptr + off_z, sizeof(float));
+        if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) continue;
+        const std::uint8_t tag = job.tagged ? ptr[off_tag] : 0U;
+        if (apply_tf) {
+          const tf2::Vector3 src(x, y, z);
+          const tf2::Vector3 bp = t_robot * src;
+          const tf2::Vector3 mp = t_map * src;
+          job.returns.push_back({Eigen::Vector3f(bp.x(), bp.y(), bp.z()),
+                                 Eigen::Vector3d(mp.x(), mp.y(), mp.z()), tag});
+        } else {
+          job.returns.push_back({Eigen::Vector3f(static_cast<float>(x - job.body_map.x()),
+                                                 static_cast<float>(y - job.body_map.y()),
+                                                 static_cast<float>(z - job.body_map.z())),
+                                 Eigen::Vector3d(x, y, z), tag});
+        }
       }
     }
     EnqueueJob(std::move(job));
@@ -350,13 +362,20 @@ class TgsOnlineFusionNode {
 
   void ProcessJob(const CloudJob& job) {
     const auto t0 = std::chrono::steady_clock::now();
-    if (fusion_ && job.route_changed) {
-      if (job.new_support_route.size() >= 2) {
-        fusion_->SetRoute(job.new_support_route);
-      } else {
-        fusion_->ResetState();
+    // The queue can replace a pending scan. Consume route changes only when
+    // the worker actually starts a scan for the current route.
+    std::vector<Eigen::Vector3d> route;
+    bool changed = false;
+    {
+      std::lock_guard<std::mutex> lock(state_mutex_);
+      if (job.route_id != route_id_) return;
+      if (route_dirty_) {
+        route.swap(pending_support_route_);
+        route_dirty_ = false;
+        changed = true;
       }
     }
+    if (fusion_ && changed) fusion_->SetRoute(route);
 
     std::vector<Eigen::Vector3d> roi_points;
     roi_points.reserve(job.returns.size());
@@ -430,15 +449,17 @@ class TgsOnlineFusionNode {
         "support", 1, sensor_msgs::PointField::FLOAT32,
         "low_obstacle", 1, sensor_msgs::PointField::FLOAT32);
     mod.resize(free_ds.size() + occ_ds.size() + low_ds.size());
-    sensor_msgs::PointCloud2Iterator<float> ix(out_msg, "x"), iy(out_msg, "y"), iz(out_msg, "z"),
-        isup(out_msg, "support"), ilow(out_msg, "low_obstacle");
-    for (int g = 0; g < 3; ++g) {
-      const auto& pts = (g == 0) ? free_ds : (g == 1 ? occ_ds : low_ds);
-      for (const auto& p : pts) {
-        *ix = p.x; *iy = p.y; *iz = p.z;
-        *isup = (g == 0) ? 1.0f : 0.0f;
-        *ilow = (g == 2) ? 1.0f : 0.0f;
-        ++ix; ++iy; ++iz; ++isup; ++ilow;
+    if (!out_msg.data.empty()) {
+      sensor_msgs::PointCloud2Iterator<float> ix(out_msg, "x"), iy(out_msg, "y"), iz(out_msg, "z"),
+          isup(out_msg, "support"), ilow(out_msg, "low_obstacle");
+      for (int g = 0; g < 3; ++g) {
+        const auto& pts = (g == 0) ? free_ds : (g == 1 ? occ_ds : low_ds);
+        for (const auto& p : pts) {
+          *ix = p.x; *iy = p.y; *iz = p.z;
+          *isup = (g == 0) ? 1.0f : 0.0f;
+          *ilow = (g == 2) ? 1.0f : 0.0f;
+          ++ix; ++iy; ++iz; ++isup; ++ilow;
+        }
       }
     }
 
@@ -449,25 +470,22 @@ class TgsOnlineFusionNode {
     sensor_odom.pose.pose.position.y = job.map_from_sensor.transform.translation.y;
     sensor_odom.pose.pose.position.z = job.map_from_sensor.transform.translation.z;
     sensor_odom.pose.pose.orientation = job.map_from_sensor.transform.rotation;
-    sensor_pub_.publish(sensor_odom);
-    cloud_pub_.publish(out_msg);
 
     // 2. Planner-agnostic obstacle cloud (non-support + low obstacles + confirmed pits).
-    {
-      sensor_msgs::PointCloud2 obs_msg;
-      obs_msg.header = out_msg.header;
-      sensor_msgs::PointCloud2Modifier omod(obs_msg);
-      omod.setPointCloud2FieldsByString(1, "xyz");
-      omod.resize(occ_ds.size() + low_ds.size());
+    sensor_msgs::PointCloud2 obs_msg;
+    obs_msg.header = out_msg.header;
+    sensor_msgs::PointCloud2Modifier omod(obs_msg);
+    omod.setPointCloud2FieldsByString(1, "xyz");
+    omod.resize(occ_ds.size() + low_ds.size());
+    if (!obs_msg.data.empty()) {
       sensor_msgs::PointCloud2Iterator<float> ox(obs_msg, "x"), oy(obs_msg, "y"), oz(obs_msg, "z");
       for (const auto& p : occ_ds) { *ox = p.x; *oy = p.y; *oz = p.z; ++ox; ++oy; ++oz; }
       for (const auto& p : low_ds) { *ox = p.x; *oy = p.y; *oz = p.z; ++ox; ++oy; ++oz; }
-      obstacles_pub_.publish(obs_msg);
     }
 
     // 3. Confirmed Eq. (13) missing-support exclusion cloud.
+    sensor_msgs::PointCloud2 ex_msg;
     if (!out.exclusions_odom.empty()) {
-      sensor_msgs::PointCloud2 ex_msg;
       ex_msg.header = out_msg.header;
       sensor_msgs::PointCloud2Modifier emod(ex_msg);
       emod.setPointCloud2FieldsByString(1, "xyz");
@@ -479,12 +497,11 @@ class TgsOnlineFusionNode {
         *ez = static_cast<float>(q.z());
         ++ex; ++ey; ++ez;
       }
-      exclusions_pub_.publish(ex_msg);
     }
 
     // 4. Local body-height reference path window.
+    nav_msgs::Path rpath;
     if (out.reference_odom.size() >= 2) {
-      nav_msgs::Path rpath;
       rpath.header = out_msg.header;
       rpath.poses.reserve(out.reference_odom.size());
       for (std::size_t i = 0; i < out.reference_odom.size(); ++i) {
@@ -501,26 +518,31 @@ class TgsOnlineFusionNode {
         ps.pose.orientation.w = std::cos(0.5 * yaw);
         rpath.poses.push_back(ps);
       }
-      ref_pub_.publish(rpath);
     }
 
-    // 5. Hysteresis-stabilized non-flat / stair terrain indicator.
+    // A clear, cancel or replan can arrive while fusion runs. Check and publish
+    // under the same lock as PathCallback so an old job cannot undo a reset.
     {
       std::lock_guard<std::mutex> lock(state_mutex_);
-      if (job.route_id == route_id_) {
-        if (next_terrain_direct) {
-          terrain_direct_ = true;
+      if (job.route_id != route_id_) return;
+      sensor_pub_.publish(sensor_odom);
+      cloud_pub_.publish(out_msg);
+      obstacles_pub_.publish(obs_msg);
+      if (!out.exclusions_odom.empty()) exclusions_pub_.publish(ex_msg);
+      if (!rpath.poses.empty()) ref_pub_.publish(rpath);
+
+      if (next_terrain_direct) {
+        terrain_direct_ = true;
+        flat_exit_streak_ = 0;
+      } else if (terrain_direct_) {
+        if (++flat_exit_streak_ >= std::max(1, terrain_direct_exit_frames_)) {
+          terrain_direct_ = false;
           flat_exit_streak_ = 0;
-        } else if (terrain_direct_) {
-          if (++flat_exit_streak_ >= std::max(1, terrain_direct_exit_frames_)) {
-            terrain_direct_ = false;
-            flat_exit_streak_ = 0;
-          }
         }
-        std_msgs::Bool td;
-        td.data = terrain_direct_;
-        terrain_direct_pub_.publish(td);
       }
+      std_msgs::Bool td;
+      td.data = terrain_direct_;
+      terrain_direct_pub_.publish(td);
     }
 
     const double total_ms = std::chrono::duration<double, std::milli>(

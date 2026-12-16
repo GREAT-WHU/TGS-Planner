@@ -35,7 +35,7 @@ def main():
     parser.add_argument('--case', action='append', default=[])
     parser.add_argument('--new-attempt', action='store_true', help='append a unique attempt directory; never delete earlier outputs')
     parser.add_argument('--strict', action='store_true', help='Require exact vertex file hashes as well')
-    parser.add_argument('--reference', choices=('auto', 'x86_64', 'aarch64'), default='auto')
+    parser.add_argument('--reference', choices=('auto', 'x86_64', 'aarch64', 'aarch64-noble'), default='auto')
     args = parser.parse_args()
     binary, output = args.binary.resolve(), args.output.resolve()
     if args.new_attempt:
@@ -46,11 +46,24 @@ def main():
     manifest = json.loads((fixtures / ('MANIFEST-' + args.variant + '.json')).read_text())
     arch = args.reference if args.reference != 'auto' else platform.machine().lower()
     arch = {'amd64': 'x86_64', 'arm64': 'aarch64'}.get(arch, arch)
-    if arch not in ('x86_64', 'aarch64'):
+    # Select a single frozen reference before running any fixtures. An explicit
+    # --reference aarch64 always means the original Ubuntu 20.04 reference.
+    if args.reference == 'auto' and arch == 'aarch64' and hasattr(platform, 'freedesktop_os_release'):
+        release = platform.freedesktop_os_release()
+        if release.get('ID') == 'ubuntu' and release.get('VERSION_ID') == '24.04':
+            arch = 'aarch64-noble'
+    if arch not in ('x86_64', 'aarch64', 'aarch64-noble'):
         parser.error('No approved reference for ' + arch)
     overrides = {}
-    if arch == 'aarch64':
+    if arch in ('aarch64', 'aarch64-noble'):
         overrides = json.loads((fixtures / 'ARM64-v4.json').read_text())['overrides']
+    if arch == 'aarch64-noble':
+        noble = json.loads((fixtures / 'ARM64-Noble-v4.json').read_text())['overrides']
+        for name, changes in noble.items():
+            # Only previously platform-dependent files can differ.
+            if not changes.keys() <= overrides[name].keys():
+                raise ValueError('Invalid Ubuntu 24.04 reference')
+            overrides[name].update(changes)
     with np.load(fixtures / 'vertices-v4.npz', allow_pickle=False) as archive:
         vertices = {name: archive[name] for name in archive.files}
     cases = [case for case in manifest['cases'] if not args.case or case['case'] in args.case]
@@ -114,7 +127,8 @@ def main():
         records.append(row)
         (output / 'RESULT.json').write_text(json.dumps({
             'variant': args.variant, 'binary_version': version, 'binary_sha256': digest(binary),
-            'reference_arch': arch, 'strict': args.strict, 'reference': manifest.get('reference', {}), 'records': records, 'ldd': dependencies.splitlines(),
+            'reference_arch': arch.split('-')[0], 'reference_profile': arch,
+            'strict': args.strict, 'reference': manifest.get('reference', {}), 'records': records, 'ldd': dependencies.splitlines(),
             'scope': 'source output parity; not physical map quality or navigation acceptance'
         }, indent=2) + '\n')
         print(json.dumps(row), flush=True)

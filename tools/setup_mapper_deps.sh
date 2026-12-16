@@ -5,7 +5,14 @@ prefix="${TGS_DEPS_PREFIX:-$HOME/.local/tgs-deps/geos-3.13.1-qhull-2019.1}"
 jobs="${JOBS:-3}"
 mkdir -p "$prefix"
 prefix="$(cd "$prefix" && pwd -P)"
-if [[ -f "$prefix/.tgs-deps-v1" && -f "$prefix/lib/libqhull_r.so" && -f "$prefix/lib/libgeos.so" ]]; then
+geometry_ready() {
+  [[ -f "$prefix/.tgs-deps-v1" && -f "$prefix/lib/libqhull_r.so" && -f "$prefix/lib/libgeos.so" ]]
+}
+need_eigen=0
+case "$(uname -m)" in
+  aarch64|arm64) [[ -f "$prefix/include/eigen-3.3.7/Eigen/Core" ]] || need_eigen=1 ;;
+esac
+if geometry_ready && (( ! need_eigen )); then
   echo "Using dependencies in $prefix"
   exit 0
 fi
@@ -22,6 +29,21 @@ fetch() {
   fi
   printf '%s  %s\n' "$expected" "$name" | sha256sum -c -
 }
+if (( need_eigen )); then
+  # Extract headers privately. Never replace Ubuntu's system Eigen package.
+  package=libeigen3-dev_3.3.7-2_all.deb
+  fetch "$package" "https://archive.ubuntu.com/ubuntu/pool/universe/e/eigen3/$package" \
+    7217bd0695d7c68ffbbe8e44ba9d35412664544c9147502531f2b7425d81f29e
+  dpkg-deb -x "$package" eigen
+  mkdir -p "$prefix/include/eigen-3.3.7" "$prefix/share/licenses/tgs-deps"
+  cp eigen/usr/share/doc/libeigen3-dev/copyright "$prefix/share/licenses/tgs-deps/Eigen.txt"
+  cp -R eigen/usr/include/eigen3/Eigen "$prefix/include/eigen-3.3.7/"
+  echo "Installed Eigen 3.3.7 headers for the ARM64 mapper"
+fi
+if geometry_ready; then
+  echo "Using geometry libraries in $prefix"
+  exit 0
+fi
 fetch geos-3.13.1.tar.bz2 https://download.osgeo.org/geos/geos-3.13.1.tar.bz2 \
   df2c50503295f325e7c8d7b783aca8ba4773919cde984193850cf9e361dfd28c
 fetch qhull-2019.1.tar.gz https://codeload.github.com/qhull/qhull/tar.gz/refs/tags/2019.1 \

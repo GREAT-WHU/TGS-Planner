@@ -84,7 +84,11 @@ class TgsOnlineFusionRos2Node : public rclcpp::Node {
     if (!msg || !fusion_) return;
     std::lock_guard<std::mutex> lock(mutex_);
     if (msg->poses.size() < 2) {
-      fusion_->ResetState();
+      // ResetState() alone keeps the associated route for the next scan.
+      fusion_->SetRoute({});
+      nav_msgs::msg::Path empty;
+      empty.header = msg->header;
+      ref_pub_->publish(empty);
       return;
     }
     std::vector<Eigen::Vector3d> route;
@@ -106,14 +110,23 @@ class TgsOnlineFusionRos2Node : public rclcpp::Node {
   }
 
   void CloudCallback(const sensor_msgs::msg::PointCloud2::ConstSharedPtr& msg) {
-    if (!msg || !fusion_ || msg->width * msg->height == 0 || msg->is_bigendian) return;
-    int ox = -1, oy = -1, oz = -1;
+    if (!msg || !fusion_ || !msg->width || !msg->height || msg->is_bigendian) return;
+    // Check the layout before allocating or reading, including organized clouds
+    // with padding after each row. Division avoids overflowing size products.
+    const std::size_t point_step = msg->point_step;
+    const std::size_t row_step = msg->row_step;
+    if (point_step < sizeof(float) || !row_step || msg->width > row_step / point_step ||
+        msg->height > msg->data.size() / row_step) return;
+
+    std::size_t ox = point_step, oy = point_step, oz = point_step;
     for (const auto& f : msg->fields) {
-      if (f.name == "x" && f.datatype == sensor_msgs::msg::PointField::FLOAT32) ox = f.offset;
-      else if (f.name == "y" && f.datatype == sensor_msgs::msg::PointField::FLOAT32) oy = f.offset;
-      else if (f.name == "z" && f.datatype == sensor_msgs::msg::PointField::FLOAT32) oz = f.offset;
+      if (f.datatype != sensor_msgs::msg::PointField::FLOAT32 || f.count != 1 ||
+          f.offset > point_step - sizeof(float)) continue;
+      if (f.name == "x") ox = f.offset;
+      else if (f.name == "y") oy = f.offset;
+      else if (f.name == "z") oz = f.offset;
     }
-    if (ox < 0 || oy < 0 || oz < 0) return;
+    if (ox == point_step || oy == point_step || oz == point_step) return;
 
     Eigen::Vector3d body_map, sensor_origin_map;
     tf2::Transform t_map;
@@ -150,18 +163,21 @@ class TgsOnlineFusionRos2Node : public rclcpp::Node {
     const std::size_t n = static_cast<std::size_t>(msg->width) * msg->height;
     std::vector<Eigen::Vector3d> pts;
     pts.reserve(n);
-    for (std::size_t i = 0; i < n; ++i) {
-      const auto* ptr = msg->data.data() + i * msg->point_step;
-      float x, y, z;
-      std::memcpy(&x, ptr + ox, 4);
-      std::memcpy(&y, ptr + oy, 4);
-      std::memcpy(&z, ptr + oz, 4);
-      if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) continue;
-      if (apply_tf) {
-        const tf2::Vector3 mp = t_map * tf2::Vector3(x, y, z);
-        pts.emplace_back(mp.x(), mp.y(), mp.z());
-      } else {
-        pts.emplace_back(x, y, z);
+    for (std::size_t row = 0; row < msg->height; ++row) {
+      const auto* row_data = msg->data.data() + row * row_step;
+      for (std::size_t col = 0; col < msg->width; ++col) {
+        const auto* ptr = row_data + col * point_step;
+        float x, y, z;
+        std::memcpy(&x, ptr + ox, sizeof(float));
+        std::memcpy(&y, ptr + oy, sizeof(float));
+        std::memcpy(&z, ptr + oz, sizeof(float));
+        if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) continue;
+        if (apply_tf) {
+          const tf2::Vector3 mp = t_map * tf2::Vector3(x, y, z);
+          pts.emplace_back(mp.x(), mp.y(), mp.z());
+        } else {
+          pts.emplace_back(x, y, z);
+        }
       }
     }
     if (pts.empty()) return;
@@ -211,12 +227,14 @@ class TgsOnlineFusionRos2Node : public rclcpp::Node {
       sensor_msgs::PointCloud2Modifier mod(m);
       mod.setPointCloud2FieldsByString(1, "xyz");
       mod.resize(arr.size());
-      sensor_msgs::PointCloud2Iterator<float> px(m, "x"), py(m, "y"), pz(m, "z");
-      for (const auto& q : arr) {
-        *px = static_cast<float>(q.x());
-        *py = static_cast<float>(q.y());
-        *pz = static_cast<float>(q.z());
-        ++px; ++py; ++pz;
+      if (!arr.empty()) {
+        sensor_msgs::PointCloud2Iterator<float> px(m, "x"), py(m, "y"), pz(m, "z");
+        for (const auto& q : arr) {
+          *px = static_cast<float>(q.x());
+          *py = static_cast<float>(q.y());
+          *pz = static_cast<float>(q.z());
+          ++px; ++py; ++pz;
+        }
       }
       pub->publish(m);
     };

@@ -2,7 +2,7 @@
 <package format="3">
   <name>tgs_planner_ros2</name>
   <version>0.3.0</version>
-  <description>Native C++17 ROS 2 Humble nodes for TGS-Planner: interactive RViz2 multi-level global planner and 3-DoF drift-resilient online fusion.</description>
+  <description>Native C++17 ROS 2 nodes for TGS-Planner: interactive RViz2 multi-level global planner and 3-DoF drift-resilient online fusion.</description>
   <maintainer email="tgs-planner@users.noreply.github.com">TGS-Planner Authors</maintainer>
   <license>BSD-3-Clause</license>
 
@@ -18,6 +18,14 @@
   <depend>tf2</depend>
   <depend>tf2_ros</depend>
   <depend>tf2_geometry_msgs</depend>
+
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>ros2launch</exec_depend>
+
+  <test_depend>rclpy</test_depend>
+  <test_depend>tf2_ros_py</test_depend>
+  <test_depend>python3-numpy</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

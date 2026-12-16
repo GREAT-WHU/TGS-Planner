@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# One-command build for ROS 2 Humble (colcon: tgs_core + tgs_planner_ros2).
+# One-command build for ROS 2 Humble or Jazzy (colcon: tgs_core + tgs_planner_ros2).
 set -eo pipefail
 WS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 JOBS="${JOBS:-3}"
 
-if ! command -v colcon >/dev/null 2>&1; then
-  if [[ -f /opt/ros/humble/setup.bash ]]; then
+# colcon can be on PATH even when the ROS environment has not been sourced.
+if [[ -z "${ROS_VERSION:-}" ]]; then
+  if [[ -f /opt/ros/jazzy/setup.bash ]]; then
+    source /opt/ros/jazzy/setup.bash
+  elif [[ -f /opt/ros/humble/setup.bash ]]; then
     source /opt/ros/humble/setup.bash
   elif [[ -d "${HOME}/.local/share/tgs-open-0.3.0/humble/bin" ]]; then
     export CONDA_PREFIX="${HOME}/.local/share/tgs-open-0.3.0/humble"
@@ -15,6 +18,11 @@ if ! command -v colcon >/dev/null 2>&1; then
     export AMENT_PREFIX_PATH="${CONDA_PREFIX}"
     export CMAKE_PREFIX_PATH="${CONDA_PREFIX}"
   fi
+fi
+
+if [[ "${ROS_VERSION:-}" != 2 ]] || ! command -v colcon >/dev/null 2>&1; then
+  echo "Source ROS 2 and install colcon before building. See README.md (Quick Start)." >&2
+  exit 1
 fi
 
 if [[ -z "${CONDA_PREFIX:-}" ]]; then

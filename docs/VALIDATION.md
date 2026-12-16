@@ -19,6 +19,61 @@ Without a recording, the last line reports `[SKIPPED] Real recording`.
 The script needs Noetic, the built ROS 1 workspace and the mapper. It reads
 recordings directly without publishing them to the ROS network.
 
+## ROS 1 node tests
+
+With the Noetic workspace built and the [synthetic stairs](../README.md#quick-start)
+generated, run
+
+```bash
+source devel/setup.bash
+python3 src/tgs_planner_ros/test/test_navigation_ros1.py /tmp/tgs_demo/stairs.tgs
+```
+
+This uses `roslaunch`, `rospy` and NumPy. The script starts a private master on
+a local port and launches the two nodes under test. The eight cases cover
+clear, service cancellation, unreachable goals, a reset during a burst of scans,
+initial pose frames and 2D goal height, row padding, confidence tags and
+invalid layouts. They verify that the marker and reference are cleared,
+that unbound scans still produce conservative obstacle labels, and that
+fusion recovers with a new route.
+
+A separate Noetic run on WSL2 x86_64 fed the nodes 531 exported frames with
+5,345,881 XYZ points and body odometry. It received 531 timestamp-matched
+reference paths. After clearing the route, resending the last scan produced
+only obstacle labels and no new reference. This check used a prebuilt map.
+The Noetic node filters and voxelizes its output, so original per-point label
+comparisons use the offline benchmark described below.
+
+## ROS 2 validation
+
+After [building ROS 2 and generating the synthetic staircase](../README.md#quick-start),
+run the following from the repository root with the ROS 2 environment sourced.
+
+```bash
+source install_ros2/setup.bash
+ctest --test-dir build_ros2/tgs_core --output-on-failure
+python3 ros2/tgs_planner_ros2/test/test_navigation.py /tmp/tgs_demo/stairs.tgs
+```
+
+The second command runs eight core checks in one CTest. The Python suite launches
+both nodes without RViz and checks seven scenarios. They cover 3D planning and
+local fusion, row padding, malformed cloud layouts, clearing, an unreachable goal,
+initial pose frames and 2D goal height, and a transformed LiDAR scan. Both
+invalidation tests require an empty reference, deletion of the matching marker,
+silence on subsequent scans and successful recovery after replanning.
+Use the synthetic map for these tests because the expected landing heights and
+endpoints are specific to that example.
+
+On a Jetson AGX Orin running Ubuntu 24.04 and Jazzy, a separate check replayed
+531 frames exported from the same split ROS 1 recording described below.
+The harness published map-frame XYZ and body odometry to the ROS 2 nodes using
+the recorded timestamps. It checked the returned timestamp and XYZ for every
+frame and counted 531 reference paths. At the default 5 cm threshold, two of
+the 3,452 recorded low points became support in frame 430. The label counts
+per frame were unchanged by the ROS 2 fixes. This was a headless topic replay
+using a prebuilt map. Native rosbag2 playback and robot motion were outside
+the test. The public tests use no private recordings.
+
 ## Replay a split ROS 1 recording
 
 Provide a matching prebuilt map and the segments of one recording in time order.

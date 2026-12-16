@@ -1,14 +1,14 @@
 # TGS-Planner Dual ROS 1 / ROS 2 & Local Planner Guide
 
-TGS-Planner separates all paper geometry, graph search, and online traversability fusion into a **zero-ROS C++17 core** (`src/tgs_core`, `libtgs_nav_core.so`), wrapped by native C++17 nodes for both **ROS 1 Noetic** (`src/tgs_planner_ros`) and **ROS 2 Humble** (`ros2/tgs_planner_ros2`).
+TGS-Planner separates all paper geometry, graph search, and online traversability fusion into a **zero-ROS C++17 core** (`src/tgs_core`, `libtgs_nav_core.so`), wrapped by native C++17 nodes for both **ROS 1 Noetic** (`src/tgs_planner_ros`) and **ROS 2 Humble and Jazzy** (`ros2/tgs_planner_ros2`).
 
 ---
 
 ## 1. Build
 
-Install the [system prerequisites](../README.md#quick-start) and run
-`bash tools/setup_mapper_deps.sh` once from the repository root. Use the
-appropriate ROS environment for each build.
+Install the [dependencies for your build](../README.md#quick-start).
+Run `bash tools/setup_mapper_deps.sh` for a full build. With a prebuilt
+`.tgs` file, set `TGS_BUILD_MAPPER=0` to skip the mapper and its dependencies.
 
 ### ROS 1 Noetic (Catkin — Jetson Orin Nano / Ubuntu 20.04)
 ```bash
@@ -16,13 +16,26 @@ bash tools/build_ros1.sh
 source devel/setup.bash
 ```
 
-### ROS 2 Humble (Colcon — Ubuntu 22.04 / Conda Humble)
+### ROS 2 Jazzy (Ubuntu 24.04) or Humble (Ubuntu 22.04)
+
 ```bash
+source /opt/ros/jazzy/setup.bash  # use /opt/ros/humble/setup.bash for Humble
 bash tools/build_ros2.sh
 source install_ros2/setup.bash
+ctest --test-dir build_ros2/tgs_core --output-on-failure
 ```
 
-> Keeping ROS 2 in `ros2/tgs_planner_ros2` keeps ROS 1 `catkin_make` (`src/`) 100% isolated without ignore-file conflicts, while `colcon build --base-paths src/tgs_core ros2/tgs_planner_ros2` cleanly compiles both shared C++17 core and ROS 2 nodes.
+To use a previously generated map on a headless host, run
+
+```bash
+ros2 launch tgs_planner_ros2 tgs_ros2.launch.py \
+  surface_map_file:=/absolute/path/to/site.tgs map_frame:=map robot_frame:=base_link \
+  odom_topic:=/odom cloud_topic:=/points enable_fusion:=true use_rviz:=false
+```
+
+The planner and fusion nodes publish paths and sensor products. Robot drivers,
+odometry and motion control are external. To test both nodes without hardware,
+follow the [synthetic ROS 2 checks](VALIDATION.md#ros-2-validation).
 
 ---
 
@@ -39,7 +52,7 @@ Both ROS 1 (`rviz/tgs_ros1.rviz`) and ROS 2 (`rviz/tgs_ros2.rviz`) render:
 # ROS 1 Noetic
 bash tools/demo_rviz_ros1.sh
 
-# ROS 2 Humble
+# ROS 2 Humble / Jazzy
 bash tools/demo_rviz_ros2.sh
 ```
 Both scripts generate a two-level staircase with an upper-landing obstacle, build `stairs.tgs`, launch the native C++17 global planner node, and open RViz preconfigured.
@@ -78,6 +91,29 @@ Both scripts generate a two-level staircase with an upper-landing obstacle, buil
 | Filtered Obstacles | `/tgs/obstacles` | `/tgs/obstacles` | `PointCloud2` (`xyz`) |
 | Confirmed Pit Exclusions (Eq. 13) | `/tgs/exclusions` | `/tgs/exclusions` | `PointCloud2` (`xyz`) |
 | Local Reference Window | `/tgs/reference` | `/tgs/reference` | `nav_msgs/Path` |
+
+---
+
+### ROS 1 and ROS 2 input and reset behavior
+
+- Set RViz's fixed frame to `map_frame`. Nonempty frame IDs on `/initialpose`,
+  `/clicked_point`, `/goal` and the RViz goal topic must match it. For pose goals the
+  planner uses the latest robot TF, or the last selected start if TF is unavailable.
+- Publish little-endian `PointCloud2` with one FLOAT32 field each for
+  `x`, `y` and `z`. Organized clouds may include row padding. The node discards
+  invalid field offsets, truncated messages and nonfinite points.
+- For clouds already in the map frame, publish `Odometry` with the
+  body position expressed in that same frame. For sensor-frame clouds, provide
+  TF from the sensor into the map and robot frames. ROS 1 requests the scan
+  timestamp first and falls back to the latest TF. ROS 2 uses the latest TF.
+- On `/tgs/clear` or a failed plan, the planner publishes empty support and body
+  paths and deletes the RViz line on `/tgs/path_marker`. Fusion publishes an
+  empty `/tgs/reference` and stops producing route-dependent outputs until the next
+  valid plan. Downstream consumers must discard cached paths on an empty message.
+- The ROS 1 service `/tgs_global_planner/cancel` (`std_srvs/Trigger`) also invalidates
+  the route. The asynchronous worker discards obsolete results. Without a route,
+  Noetic still reports filtered returns as obstacles and resets `/tgs/terrain_direct`
+  to false. The ROS 2 node waits for a new route before publishing fused scans.
 
 ---
 

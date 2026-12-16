@@ -287,6 +287,12 @@ class TgsGlobalPlannerRos2Node : public rclcpp::Node {
     empty.header.stamp = this->now();
     support_path_pub_->publish(empty);
     body_path_pub_->publish(empty);
+    visualization_msgs::msg::Marker line;
+    line.header = empty.header;
+    line.ns = "tgs_global_path";
+    line.id = 0;
+    line.action = visualization_msgs::msg::Marker::DELETE;
+    path_marker_pub_->publish(line);
   }
 
   double Resolve2DHeightLocked(double x, double y, double hint_z) const {
@@ -316,6 +322,7 @@ class TgsGlobalPlannerRos2Node : public rclcpp::Node {
 
   void InitialPoseCallback(const geometry_msgs::msg::PoseWithCovarianceStamped::ConstSharedPtr& msg) {
     if (!msg || !IsFinite(msg->pose.pose.position)) return;
+    if (!msg->header.frame_id.empty() && msg->header.frame_id != map_frame_) return;
     std::lock_guard<std::mutex> lock(mutex_);
     if (!planner_) return;
     const double z = Resolve2DHeightLocked(msg->pose.pose.position.x,
@@ -379,6 +386,8 @@ class TgsGlobalPlannerRos2Node : public rclcpp::Node {
       }
     }
     if (!have_start) {
+      PublishEmptyPath();
+      PublishInteractionMarkers(nullptr, nullptr, "");
       PublishStatus("error", "no TF and no /initialpose");
       return;
     }
