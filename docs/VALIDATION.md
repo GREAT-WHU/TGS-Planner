@@ -20,11 +20,12 @@ python3 ros2/tgs_planner_ros2/test/test_navigation.py /tmp/tgs_demo/stairs.tgs
 ```
 
 The second command runs eight core checks in one CTest. The Python suite launches
-both nodes without RViz and checks seven scenarios. They cover 3D planning and
-local fusion, row padding, malformed cloud layouts, clearing, an unreachable goal,
-initial pose frames and 2D goal height, and a transformed LiDAR scan. Both
-invalidation tests require an empty reference, deletion of the matching marker,
-silence on subsequent scans and successful recovery after replanning.
+both nodes without RViz and checks eight scenarios. They cover surface colors
+and contour defaults, 3D planning and local fusion, row padding, malformed cloud
+layouts, clearing, an unreachable goal, initial pose frames and 2D goal height,
+and a transformed LiDAR scan. Both invalidation tests require an empty reference,
+deletion of the matching marker, silence on subsequent scans and successful
+recovery after replanning.
 Use the synthetic map for these tests because the expected landing heights and
 endpoints are specific to that example.
 

@@ -30,8 +30,8 @@ On Ubuntu 24.04 with Jazzy, both nodes processed 531 frames exported from a two-
 | Integration Test | Environment | Verified Result |
 |---|---|---|
 | **Standalone C++17 core and mapper** | WSL2 x86_64 and Jetson ARM64 | 3/3 mapper tests, 9/9 strict synthetic cases, one core CTest with 8/8 checks, Python staircase pipeline |
-| **ROS 2 Humble** | WSL2 x86_64, Conda Humble | Both nodes built, 8/8 core checks and 7/7 headless integration tests passed |
-| **ROS 2 Jazzy** | Jetson AGX Orin, Ubuntu 24.04 ARM64 | Full build, 3/3 mapper tests, 8/8 core checks and 7/7 headless integration tests. [Replay of 531 exported frames](VALIDATION.md#ros-2-validation) |
+| **ROS 2 Humble** | WSL2 x86_64, Conda Humble | Both nodes built, 8/8 core checks and 8/8 headless integration tests passed |
+| **ROS 2 Jazzy** | Jetson AGX Orin, Ubuntu 24.04 ARM64 | Full build, 3/3 mapper tests, 8/8 core checks and 7/7 headless integration tests before the RViz color check was added. [Replay of 531 exported frames](VALIDATION.md#ros-2-validation) |
 | **Multi-SLAM Front-Ends (`from-bag`)** | ARM64 & x86_64 | **PASS** — FAST-LIO2, Point-LIO, DLIO, LOAM, RTAB-Map ICP, Lightning-LM, KISS-ICP, HDL |
 
 ## Acknowledgments

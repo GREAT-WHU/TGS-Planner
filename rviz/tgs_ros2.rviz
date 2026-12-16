@@ -7,13 +7,13 @@ Visualization Manager:
   Class: ""
   Displays:
     - Class: rviz_default_plugins/Grid
-      Enabled: true
+      Enabled: false
       Name: Grid
       Plane Cell Count: 20
       Cell Size: 1
     - Class: rviz_default_plugins/MarkerArray
       Enabled: true
-      Name: TGS Surface & Contours
+      Name: TGS Surface
       Topic:
         Value: /tgs/surface_markers
         Durability Policy: Transient Local
@@ -33,7 +33,7 @@ Visualization Manager:
         Durability Policy: Transient Local
         Reliability Policy: Reliable
     - Class: rviz_default_plugins/Path
-      Enabled: true
+      Enabled: false
       Name: Support Path (/tgs/path)
       Topic:
         Value: /tgs/path
