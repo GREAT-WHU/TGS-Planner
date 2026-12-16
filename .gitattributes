@@ -8,3 +8,4 @@ src/tgs_core/mapping/examples/smoke/*/trajectory.txt text eol=lf
 *.jpg binary
 *.png binary
 *.gif binary
+*.avif binary
