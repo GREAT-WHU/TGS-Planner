@@ -19,6 +19,5 @@ max_robot_tf_age: 0.50
 robot_tf_wait_timeout: 0.30
 prewarm_clearance: true
 publish_surface_markers: true
-publish_contours: true
-contour_interval: 0.25
+contour_step: 0.0  # Set to 0.25 for contours every 25 cm.
 use_goal_region_search: true

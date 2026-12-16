@@ -41,11 +41,16 @@ follow the [synthetic ROS 2 checks](VALIDATION.md#ros-2-validation).
 
 ## 2. Interactive RViz Visualization & Start / Goal Selection
 
-Both ROS 1 (`rviz/tgs_ros1.rviz`) and ROS 2 (`rviz/tgs_ros2.rviz`) render:
-- **Elevation-colored traversable surface mesh** (blue → cyan → green → yellow → red by height),
-- **Blocked/partial boundary triangles** in translucent gray,
-- **Horizontal elevation contour lines** every `0.25 m` (makes staircases and overlapping multi-floor decks readable at a glance),
-- **Interactive start (green) and goal (red) markers + 3D planned route** (`/tgs/path`).
+The [ROS 1](../rviz/tgs_ros1.rviz) and [ROS 2](../rviz/tgs_ros2.rviz) presets use the same colors.
+
+- **Traversable surfaces** use opaque teal (`#29AD97`) across all floors, stairs and ramps.
+- **Blocked triangles** appear in translucent orange.
+- **The global path** appears in yellow, with a green start and an orange goal.
+
+The grid and elevation contours are off by default. Set the planner node's
+`contour_step` parameter to `0.25` at startup for contours every 25 cm.
+The yellow marker is raised 12 cm above the route for visibility. Enable
+**Support Path** to inspect the original heights on `/tgs/path`.
 
 ### Instant Synthetic Staircase Demo (No Robot or Bag Required)
 ```bash
@@ -78,8 +83,9 @@ Both scripts generate a two-level staircase with an upper-landing obstacle, buil
 
 | Role | ROS 1 (`tgs_planner_ros`) | ROS 2 (`tgs_planner_ros2`) | Type |
 |---|---|---|---|
-| Surface + Contours | `/tgs/surface_markers` | `/tgs/surface_markers` | `MarkerArray` (latched / transient local) |
+| Surface mesh | `/tgs/surface_markers` | `/tgs/surface_markers` | `MarkerArray` (latched / transient local) |
 | Start / Goal Markers | `/tgs/interaction_markers` | `/tgs/interaction_markers` | `MarkerArray` |
+| Global Path Marker | `/tgs/path_marker` | `/tgs/path_marker` | `Marker` |
 | Support-Height 3D Path | `/tgs/path` | `/tgs/path` | `nav_msgs/Path` |
 | Body-Height 3D Path | `/tgs/body_path` | `/tgs/body_path` | `nav_msgs/Path` |
 | 3D Click Start/Goal | `/clicked_point` | `/clicked_point` | `PointStamped` |

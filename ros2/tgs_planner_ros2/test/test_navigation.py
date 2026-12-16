@@ -19,7 +19,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import PointCloud2, PointField
 from std_msgs.msg import Empty, String
 from tf2_ros import StaticTransformBroadcaster
-from visualization_msgs.msg import Marker
+from visualization_msgs.msg import Marker, MarkerArray
 
 
 START = (0.6, 0.0, 0.0)
@@ -185,6 +185,24 @@ class Navigation(unittest.TestCase):
         self.assertEqual([f.name for f in cloud.fields], ['x', 'y', 'z', 'support', 'low_obstacle'])
         self.assertGreater(len(self.received['reference'].poses), 1)
         return np.frombuffer(cloud.data, dtype='<f4').reshape(-1, 5)
+
+    def test_surface_markers(self):
+        messages = []
+        qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        sub = self.node.create_subscription(MarkerArray, '/tgs/surface_markers', messages.append, qos)
+        self.addCleanup(self.node.destroy_subscription, sub)
+        self.wait(lambda: messages, 'surface markers')
+        msg = messages[0]
+        markers = {m.ns: m for m in msg.markers}
+        self.assertNotIn('tgs_contours', markers)
+        mesh = markers['tgs_traversable']
+        self.assertEqual(mesh.type, Marker.TRIANGLE_LIST)
+        self.assertGreater(np.ptp([p.z for p in mesh.points]), 1.0)
+        self.assertEqual(len(mesh.colors), len(mesh.points))
+        self.assertTrue(all(c == mesh.color for c in mesh.colors))
+        color = mesh.color
+        np.testing.assert_allclose([color.r, color.g, color.b, color.a],
+                                   [41 / 255, 173 / 255, 151 / 255, 1.0])
 
     def test_stairs_and_fusion(self):
         self.plan()

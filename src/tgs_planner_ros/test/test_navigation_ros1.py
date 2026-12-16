@@ -20,7 +20,7 @@ from nav_msgs.msg import Odometry, Path as Route
 from sensor_msgs.msg import PointCloud2, PointField
 from std_msgs.msg import Bool, Empty, String
 from std_srvs.srv import Trigger
-from visualization_msgs.msg import Marker
+from visualization_msgs.msg import Marker, MarkerArray
 
 
 START = (0.6, 0.0, 0.0)
@@ -209,6 +209,19 @@ class Navigation(unittest.TestCase):
                 self.send('/points', scan(self.points))
         restored = self.process(scan(self.points))
         self.assertGreater(restored[:, 3].sum(), 0)
+
+    def test_surface_markers(self):
+        msg = rospy.wait_for_message('/tgs/surface_markers', MarkerArray, timeout=5)
+        markers = {m.ns: m for m in msg.markers}
+        self.assertNotIn('tgs_contours', markers)
+        mesh = markers['tgs_traversable']
+        self.assertEqual(mesh.type, Marker.TRIANGLE_LIST)
+        self.assertGreater(np.ptp([p.z for p in mesh.points]), 1.0)
+        self.assertEqual(len(mesh.colors), len(mesh.points))
+        self.assertTrue(all(c == mesh.color for c in mesh.colors))
+        color = mesh.color
+        np.testing.assert_allclose([color.r, color.g, color.b, color.a],
+                                   [41 / 255, 173 / 255, 151 / 255, 1.0])
 
     def test_clear(self):
         self.check_invalidation('clear')
