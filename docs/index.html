@@ -34,7 +34,7 @@
       <div class="hero-header">
         <div class="venue-row">
           <span class="pill pill-teal">Open-Source Release</span>
-          <span class="pill pill-slate">C++17 &middot; ROS 1 Noetic &middot; ROS 2 Humble &middot; Python</span>
+          <span class="pill pill-slate">C++17 &middot; ROS 1 Noetic &middot; ROS 2 Humble / Jazzy &middot; Python</span>
           <span class="pill pill-amber">Verified on Jetson Orin Nano &amp; Unitree Go2</span>
         </div>
 
@@ -633,22 +633,22 @@
       <div class="section-head">
         <span class="section-eyebrow">Open-Source Release</span>
         <h2>Build &amp; Quick Start</h2>
-        <p>Zero-ROS C++17 core, native ROS 1 Noetic &amp; ROS 2 Humble packages, unified Python CLI, and instant interactive RViz demos.</p>
+        <p>The <a href="https://github.com/DXL-robotlab/TGS-Planner/tree/main">main branch</a> includes both ROS packages. Choose <a href="https://github.com/DXL-robotlab/TGS-Planner/tree/ros1">ros1</a> for Noetic or <a href="https://github.com/DXL-robotlab/TGS-Planner/tree/ros2">ros2</a> for Humble and Jazzy.</p>
       </div>
 
       <div data-tab-group="quickstart">
         <div class="tab-bar">
           <button class="tab-btn active" data-tab="core">Zero-ROS C++17</button>
           <button class="tab-btn" data-tab="ros1">ROS 1 Noetic</button>
-          <button class="tab-btn" data-tab="ros2">ROS 2 Humble</button>
+          <button class="tab-btn" data-tab="ros2">ROS 2 Humble / Jazzy</button>
           <button class="tab-btn" data-tab="python">Python CLI (tgs_py)</button>
         </div>
 
         <div class="tab-panel active" data-panel="core">
           <div class="code-card">
             <button class="copy-btn" data-copy-target="code-core">Copy</button>
-            <pre id="code-core"># 1. Install build dependencies (Ubuntu 20.04 / 22.04)
-sudo apt-get install -y build-essential cmake pkg-config libeigen3-dev libpcl-dev libjsoncpp-dev libzip-dev zlib1g-dev libssl-dev python3-numpy python3-scipy curl bzip2
+            <pre id="code-core"># 1. Install build dependencies (Ubuntu 20.04 / 22.04 / 24.04)
+sudo apt-get install -y build-essential cmake pkg-config libeigen3-dev libpcl-dev libboost-dev libjsoncpp-dev libzip-dev zlib1g-dev libssl-dev python3-numpy python3-scipy curl bzip2
 bash tools/setup_mapper_deps.sh
 
 # 2. Build the mapper and core, then run three mapper tests and eight core checks
@@ -665,7 +665,8 @@ python3 -m tgs_py plan /tmp/tgs_demo/stairs.tgs --start 0.6 0.0 0.0 --goal 6.8 0
         <div class="tab-panel" data-panel="ros1">
           <div class="code-card">
             <button class="copy-btn" data-copy-target="code-ros1">Copy</button>
-            <pre id="code-ros1"># Install the dependencies in the Core tab first, then build for ROS 1 Noetic
+            <pre id="code-ros1"># Install the Noetic and mapper dependencies from the README first
+source /opt/ros/noetic/setup.bash
 bash tools/build_ros1.sh
 source devel/setup.bash
 
@@ -680,8 +681,8 @@ bash tools/run_full_validation.sh</pre>
         <div class="tab-panel" data-panel="ros2">
           <div class="code-card">
             <button class="copy-btn" data-copy-target="code-ros2">Copy</button>
-            <pre id="code-ros2"># Install the dependencies in the Core tab first, then build for ROS 2 Humble
-source /opt/ros/humble/setup.bash
+            <pre id="code-ros2"># Install the ROS 2 and mapper dependencies from the README first
+source /opt/ros/jazzy/setup.bash  # Use /opt/ros/humble/setup.bash on Ubuntu 22.04
 bash tools/build_ros2.sh
 source install_ros2/setup.bash
 

@@ -15,6 +15,8 @@
 [![ROS 2](https://img.shields.io/badge/ROS%202-Humble%20%7C%20Jazzy-0284c7?style=flat-square)](docs/ROS_GUIDE.md)
 [![License](https://img.shields.io/badge/License-BSD--3--Clause-ea580c?style=flat-square)](LICENSE)
 
+**`main` · Full development tree** &nbsp;|&nbsp; [`ros1` · Noetic](https://github.com/DXL-robotlab/TGS-Planner/tree/ros1) &nbsp;|&nbsp; [`ros2` · Humble and Jazzy](https://github.com/DXL-robotlab/TGS-Planner/tree/ros2)
+
 <p align="center">
   <img src="docs/static/images/fig1_teaser.png" width="96%" alt="TGS-Planner Overview">
 </p>
@@ -83,6 +85,15 @@ TGS-Planner/
 ---
 
 ## Quick Start
+
+The default `main` branch includes both ROS packages. For a single ROS version,
+replace `main` below with `ros1` or `ros2`. All three branches include the
+mapper, navigation core and Python tools.
+
+```bash
+git clone --branch main https://github.com/DXL-robotlab/TGS-Planner.git
+cd TGS-Planner
+```
 
 Run the commands below from the repository root in Bash. Choose the build that fits your inputs.
 
