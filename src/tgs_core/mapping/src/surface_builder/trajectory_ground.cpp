@@ -253,7 +253,7 @@ Json::Value bindExecutedDomains(SiteIndex&index,const tgs::WalkSurface&walk,
  std::sort(ordered.begin(),ordered.end(),[&](auto a,auto b){return anchors[a].arc!=anchors[b].arc?anchors[a].arc<anchors[b].arc:a<b;});
  std::map<std::size_t,std::size_t>bindings;std::size_t unresolved=0,shape_kept=0,corrected=0,cells=0,merged=0;
  std::array<std::size_t,3>mode_counts{{0,0,0}};
- constexpr double radius=2.5;
+ const double radius=std::max(1.0, model.config.executed_anchor_radius);
  for(std::size_t entry_id=0;entry_id<index.archived.size()+deferred_execution_xy.size();++entry_id){
   const auto&entry=entry_id<index.archived.size()?index.archived[entry_id]:deferred_execution_xy[entry_id-index.archived.size()];
   if(entry.xy_donated)continue;const auto&claim=entry.source;
@@ -384,9 +384,38 @@ BuildResult buildGround(const unified_surface::EvidenceInput& input,const Config
   if(input.raw.empty()||input.trajectory.size()<2||!std::isfinite(cfg.resolution)||cfg.resolution<=0||cfg.threads<1)
     throw std::invalid_argument("Immutable ground needs complete finite inputs and positive resolution");
   BuildResult result;result.model.config=cfg;auto& report=result.diagnostics;const double r=cfg.resolution;
-  const auto prior=tgs::prepareGroundPrior(input.raw,input.trajectory,cfg.sensor_height,cfg.threads);
+  tgs::GroundPriorConfig gp_cfg;
+  gp_cfg.sensor_height = cfg.sensor_height;
+  gp_cfg.threads = cfg.threads;
+  gp_cfg.enable_dp = cfg.enable_dp_ground_prior;
+  gp_cfg.adapt_clearance = cfg.adapt_sensor_height_prior;
+  if (cfg.enable_dp_ground_prior) {
+    gp_cfg.min_clearance = cfg.ground_min_clearance;
+    gp_cfg.max_clearance = cfg.ground_max_clearance;
+    gp_cfg.plane_radius = cfg.ground_plane_radius;
+    gp_cfg.max_step = cfg.max_step;
+    gp_cfg.surface_slope_max = cfg.ground_surface_slope_max;
+    gp_cfg.plane_max_residual = cfg.ground_plane_max_residual;
+    gp_cfg.normal_radius = cfg.normal_radius;
+    gp_cfg.resolution = cfg.resolution;
+    gp_cfg.dp_max_gap_distance = cfg.ground_dp_max_gap_distance;
+    gp_cfg.dp_max_step_xy = cfg.ground_dp_max_step_xy;
+    gp_cfg.dp_max_grade = cfg.ground_dp_max_grade;
+  } else {
+    gp_cfg.min_clearance = 0.15;
+    gp_cfg.max_clearance = 1.20;
+    gp_cfg.plane_radius = 1.20;
+    gp_cfg.max_step = 0.20;
+    gp_cfg.surface_slope_max = 0.70;
+    gp_cfg.plane_max_residual = 0.06;
+    gp_cfg.normal_radius = 0.0;
+    gp_cfg.resolution = 0.10;
+  }
+  const auto prior=tgs::prepareGroundPrior(input.raw,input.trajectory,gp_cfg,
+                                           input.ground.empty()?nullptr:&input.ground);
   report["ground_prior_seconds"]=tick();report["ground_prior_measured"]=Json::UInt64(prior.measured);
   report["ground_prior_fallback_poses"]=Json::UInt64(std::count(prior.used_fallback.begin(),prior.used_fallback.end(),true));
+  report["ground_prior_effective_sensor_height_m"]=prior.effective_sensor_height;
   std::size_t verified=0;tgs::Cloud extended_support;
   if(!input.ground.empty())extended_support=tgs::composeTerrainObservations(input.raw,input.ground,&verified);
   // With one PCD the composition is the exact ordered original cloud. No
@@ -398,7 +427,35 @@ BuildResult buildGround(const unified_surface::EvidenceInput& input,const Config
   if(normals.size()!=support.size())throw std::runtime_error("Unaligned independent ground evidence");
   const auto& obstacles=input.obstacles.empty()?input.raw:input.obstacles;
   tgs::WalkParameters walk_config;
-  walk_config.sensor_height=cfg.sensor_height;
+  walk_config.minimum_width=cfg.walk_minimum_width;
+  walk_config.padding=cfg.walk_padding;
+  walk_config.sensor_height=prior.effective_sensor_height;
+  walk_config.height_correction=cfg.walk_height_correction;
+  walk_config.maximum_source_step=cfg.walk_max_source_step;
+  walk_config.maximum_source_grade=cfg.walk_max_source_grade;
+  walk_config.maximum_source_height_step=cfg.walk_max_source_height_step;
+  walk_config.lateral_search=cfg.walk_lateral_search;
+  walk_config.observation_window=cfg.walk_observation_window;
+  walk_config.lateral_gap=cfg.walk_lateral_gap;
+  walk_config.body_bottom=cfg.obstacle_min;
+  walk_config.body_top=cfg.obstacle_max;
+  walk_config.stair_max_span = cfg.walk_stair_max_span;
+  walk_config.stair_max_shift = cfg.walk_stair_max_shift;
+  walk_config.stair_min_flank_rise = cfg.walk_stair_min_flank_rise;
+  walk_config.stair_witness_width = cfg.walk_stair_witness_width;
+  walk_config.stair_witness_dz = cfg.walk_stair_witness_dz;
+  walk_config.stair_min_normal_z = cfg.walk_stair_min_normal_z;
+  walk_config.stair_min_samples = cfg.walk_stair_min_samples;
+  walk_config.stair_min_lateral = cfg.walk_stair_min_lateral;
+  walk_config.dense_stair_filter = cfg.walk_dense_stair_filter;
+  walk_config.dense_stair_window = cfg.walk_dense_stair_window;
+  walk_config.dense_stair_max_step = cfg.walk_dense_stair_max_step;
+  walk_config.dense_stair_min_rise = cfg.walk_dense_stair_min_rise;
+  walk_config.dense_stair_max_error = cfg.walk_dense_stair_max_error;
+  walk_config.dense_stair_residual = cfg.walk_dense_stair_residual;
+  walk_config.enable_stair_bridge=cfg.walk_enable_stair_bridge;
+  walk_config.stair_window_max_grade=cfg.walk_stair_window_max_grade;
+  walk_config.stair_max_single_step_dz=cfg.walk_stair_max_single_step_dz;
   auto split=tgs::keyframe_authority::construct(support,normals,obstacles,input.trajectory,prior.points,walk_config);
   auto walk=std::move(split.geometry);result.authority_path=std::move(split.authority);
   result.ground_path=walk.path;report["recorded_walk_ground"]=walk.ground_report;

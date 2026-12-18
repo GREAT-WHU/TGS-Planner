@@ -15,6 +15,7 @@
 #include <rclcpp/rclcpp.hpp>
 #include <std_msgs/msg/empty.hpp>
 #include <std_msgs/msg/string.hpp>
+#include <std_srvs/srv/trigger.hpp>
 #include <tf2_ros/buffer.h>
 #include <tf2_ros/transform_listener.h>
 #include <visualization_msgs/msg/marker.hpp>
@@ -40,19 +41,37 @@ class TgsGlobalPlannerRos2Node : public rclcpp::Node {
     map_frame_ = declare_parameter<std::string>("map_frame", "map");
     robot_frame_ = declare_parameter<std::string>("robot_frame", "base_link");
     base_height_ = declare_parameter<double>("base_height", 0.48);
+    goal_z_is_base_height_ = declare_parameter<bool>("goal_z_is_base_height", false);
+
     policy_.robot_radius = declare_parameter<double>("robot_radius", 0.30);
+    allow_radius_fallback_ = declare_parameter<bool>("allow_radius_fallback", false);
     min_fallback_radius_ = declare_parameter<double>("min_fallback_radius", 0.15);
-    goal_region_xy_ = declare_parameter<double>("goal_region_xy", 0.30);
-    goal_region_z_ = declare_parameter<double>("goal_region_z", 0.16);
-    max_goal_snap_z_ = declare_parameter<double>("max_goal_snap_z", 0.16);
     policy_.height_tolerance = declare_parameter<double>("height_tolerance", 0.16);
     policy_.boundary_range = declare_parameter<double>("boundary_range", 0.60);
     policy_.boundary_weight = declare_parameter<double>("boundary_weight", 2.0);
+    policy_.max_expansions = declare_parameter<int>("max_expansions", 80000);
+    policy_.time_budget_ms = declare_parameter<double>("time_budget_ms", 800.0);
     path_densify_step_ = declare_parameter<double>("path_densify_step", 0.10);
+
+    lock_goal_xy_ = declare_parameter<bool>("lock_goal_xy", true);
+    use_goal_region_search_ = declare_parameter<bool>("use_goal_region_search", false);
+    goal_region_xy_ = declare_parameter<double>("goal_region_xy", 0.30);
+    goal_region_z_ = declare_parameter<double>("goal_region_z", 0.16);
+    max_goal_snap_z_ = declare_parameter<double>("max_goal_snap_z", 0.25);
+    max_goal_snap_offset_ = declare_parameter<double>("max_goal_snap_offset", 0.45);
+    max_path_start_offset_ = declare_parameter<double>("max_path_start_offset", 0.35);
+    clicked_point_query_tol_ = declare_parameter<double>("clicked_point_query_tol", 0.35);
+    max_tf_age_ = declare_parameter<double>("max_robot_tf_age", 0.50);
+    max_tf_future_skew_ = declare_parameter<double>("max_robot_tf_future_skew", 0.20);
+    enforce_tf_freshness_ = declare_parameter<bool>("enforce_tf_freshness", true);
+
     default_start_z_ = declare_parameter<double>("default_start_z", 0.0);
     default_goal_z_ = declare_parameter<double>("default_goal_z", 0.0);
     contour_step_ = declare_parameter<double>("contour_step", 0.0);
     prewarm_clearance_ = declare_parameter<bool>("prewarm_clearance", true);
+    publish_surface_markers_ = declare_parameter<bool>("publish_surface_markers", true);
+    marker_z_offset_ = declare_parameter<double>("marker_z_offset", 0.12);
+    path_marker_width_ = declare_parameter<double>("path_marker_width", 0.07);
 
     auto latched = rclcpp::QoS(1).transient_local().reliable();
     support_path_pub_ = create_publisher<nav_msgs::msg::Path>("/tgs/path", latched);
@@ -61,6 +80,7 @@ class TgsGlobalPlannerRos2Node : public rclcpp::Node {
     surface_pub_ = create_publisher<visualization_msgs::msg::MarkerArray>("/tgs/surface_markers", latched);
     interact_pub_ = create_publisher<visualization_msgs::msg::MarkerArray>("/tgs/interaction_markers", latched);
     status_pub_ = create_publisher<std_msgs::msg::String>("/tgs/status", latched);
+    config_pub_ = create_publisher<std_msgs::msg::String>("/tgs/runtime_config", latched);
 
     goal_pose_sub_ = create_subscription<geometry_msgs::msg::PoseStamped>(
         "/goal_pose", 4, [this](geometry_msgs::msg::PoseStamped::ConstSharedPtr m) { HandleGoal(m, true); });
@@ -73,6 +93,26 @@ class TgsGlobalPlannerRos2Node : public rclcpp::Node {
     clear_sub_ = create_subscription<std_msgs::msg::Empty>(
         "/tgs/clear", 2, [this](std_msgs::msg::Empty::ConstSharedPtr) { ClearCallback(); });
 
+    cancel_srv_ = create_service<std_srvs::srv::Trigger>(
+        "~/cancel_goal",
+        [this](const std::shared_ptr<std_srvs::srv::Trigger::Request>,
+               std::shared_ptr<std_srvs::srv::Trigger::Response> res) {
+          ClearCallback();
+          PublishStatus("cancelled", "goal cancelled");
+          res->success = true;
+          res->message = "TGS ROS2 global plan cancelled";
+        });
+    reload_srv_ = create_service<std_srvs::srv::Trigger>(
+        "~/reload_map",
+        [this](const std::shared_ptr<std_srvs::srv::Trigger::Request>,
+               std::shared_ptr<std_srvs::srv::Trigger::Response> res) {
+          map_file_ = get_parameter("map_file").as_string();
+          const bool ok = !map_file_.empty() && LoadMap(map_file_);
+          res->success = ok;
+          res->message = ok ? ("Reloaded surface: " + map_file_) : "Failed to reload surface map";
+        });
+
+    PublishRuntimeConfig();
     if (!map_file_.empty()) {
       LoadMap(map_file_);
     } else {
@@ -81,6 +121,22 @@ class TgsGlobalPlannerRos2Node : public rclcpp::Node {
   }
 
  private:
+  void PublishRuntimeConfig() {
+    std::ostringstream ss;
+    ss << std::fixed << std::setprecision(3)
+       << "{\"map_frame\":\"" << map_frame_ << "\",\"robot_frame\":\"" << robot_frame_ << "\""
+       << ",\"base_height\":" << base_height_
+       << ",\"robot_radius\":" << policy_.robot_radius
+       << ",\"allow_radius_fallback\":" << (allow_radius_fallback_ ? "true" : "false")
+       << ",\"lock_goal_xy\":" << (lock_goal_xy_ ? "true" : "false")
+       << ",\"max_goal_snap_z\":" << max_goal_snap_z_
+       << ",\"max_expansions\":" << policy_.max_expansions
+       << ",\"time_budget_ms\":" << policy_.time_budget_ms << "}";
+    std_msgs::msg::String msg;
+    msg.data = ss.str();
+    config_pub_->publish(msg);
+  }
+
   void PublishStatus(const std::string& state, const std::string& detail,
                      double plan_ms = -1.0, std::size_t waypoints = 0, double used_r = -1.0,
                      double goal_shift_xy = -1.0, double goal_shift_z = 0.0) {
@@ -99,7 +155,7 @@ class TgsGlobalPlannerRos2Node : public rclcpp::Node {
     status_pub_->publish(msg);
   }
 
-  void LoadMap(const std::string& path) {
+  bool LoadMap(const std::string& path) {
     try {
       const auto t0 = std::chrono::steady_clock::now();
       auto surf = tgs_core::Surface::Load(path, map_frame_);
@@ -113,11 +169,13 @@ class TgsGlobalPlannerRos2Node : public rclcpp::Node {
       RCLCPP_INFO(get_logger(), "TGS ROS2 planner ready: %zu verts, %zu faces, %zu cells (%.1f ms) [%s]",
                   planner_->surface().vertices.size(), planner_->surface().faces.size(),
                   planner_->surface().cells.size(), ms, path.c_str());
-      PublishSurfaceMarkers(*planner_);
+      if (publish_surface_markers_) PublishSurfaceMarkers(*planner_);
       PublishStatus("ready", "surface map loaded");
+      return true;
     } catch (const std::exception& e) {
       RCLCPP_ERROR(get_logger(), "Failed to load surface '%s': %s", path.c_str(), e.what());
       PublishStatus("error", e.what());
+      return false;
     }
   }
 
@@ -195,22 +253,6 @@ class TgsGlobalPlannerRos2Node : public rclcpp::Node {
     path_marker_pub_->publish(line);
   }
 
-  double Resolve2DHeightLocked(double x, double y, double hint_z) const {
-    if (!planner_) return hint_z;
-    const auto zs = planner_->QueryAllHeights(x, y);
-    if (zs.empty()) return hint_z;
-    if (zs.size() == 1) return zs.front();
-    double best = zs.front();
-    double best_dz = std::abs(best - hint_z);
-    for (double z : zs) {
-      if (std::abs(z - hint_z) < best_dz) {
-        best_dz = std::abs(z - hint_z);
-        best = z;
-      }
-    }
-    return best;
-  }
-
   void ClearCallback() {
     std::lock_guard<std::mutex> lock(mutex_);
     has_custom_start_ = false;
@@ -225,9 +267,20 @@ class TgsGlobalPlannerRos2Node : public rclcpp::Node {
     if (!msg->header.frame_id.empty() && msg->header.frame_id != map_frame_) return;
     std::lock_guard<std::mutex> lock(mutex_);
     if (!planner_) return;
-    const double z = Resolve2DHeightLocked(msg->pose.pose.position.x,
-                                           msg->pose.pose.position.y, default_start_z_);
-    custom_start_ = Eigen::Vector3d(msg->pose.pose.position.x, msg->pose.pose.position.y, z);
+    const bool is_2d = std::abs(msg->pose.pose.position.z) < 1e-4;
+    const double raw_z = is_2d ? default_start_z_ : (msg->pose.pose.position.z - base_height_);
+    const auto res = planner_->ResolveGoal(
+        Eigen::Vector3d(msg->pose.pose.position.x, msg->pose.pose.position.y, raw_z),
+        std::max(max_goal_snap_z_, policy_.height_tolerance), policy_, is_2d, default_start_z_);
+    has_custom_start_ = false;
+    click_expect_start_ = true;
+    PublishEmptyPath();
+    if (!res.ok) {
+      PublishInteractionMarkers(nullptr, nullptr, "");
+      PublishStatus("error", "initial pose rejected: " + res.status);
+      return;
+    }
+    custom_start_ = res.resolved;
     has_custom_start_ = true;
     click_expect_start_ = false;
     PublishInteractionMarkers(&custom_start_, nullptr, "START set (click goal)");
@@ -243,8 +296,8 @@ class TgsGlobalPlannerRos2Node : public rclcpp::Node {
     {
       std::lock_guard<std::mutex> lock(mutex_);
       if (!planner_) return;
-      auto hit = planner_->Query(clicked, 0.35);
-      if (hit.traversable) clicked.z() = hit.z;
+      const auto res = planner_->ResolveGoal(clicked, clicked_point_query_tol_, policy_, false, clicked.z());
+      if (res.ok) clicked = res.resolved;
       if (click_expect_start_) {
         custom_start_ = clicked;
         has_custom_start_ = true;
@@ -262,7 +315,7 @@ class TgsGlobalPlannerRos2Node : public rclcpp::Node {
       const double yaw = std::atan2(clicked.y() - start_to_plan.y(), clicked.x() - start_to_plan.x());
       q.z = std::sin(0.5 * yaw);
       q.w = std::cos(0.5 * yaw);
-      ExecutePlan(start_to_plan, clicked, q);
+      ExecutePlan(start_to_plan, clicked, q, false);
     }
   }
 
@@ -274,6 +327,15 @@ class TgsGlobalPlannerRos2Node : public rclcpp::Node {
     bool have_start = false;
     try {
       const auto tf_robot = tf_buffer_.lookupTransform(map_frame_, robot_frame_, tf2::TimePointZero);
+      if (enforce_tf_freshness_ && (tf_robot.header.stamp.sec != 0 || tf_robot.header.stamp.nanosec != 0)) {
+        const double tf_age = (this->now() - rclcpp::Time(tf_robot.header.stamp)).seconds();
+        if ((max_tf_age_ > 0.0 && tf_age > max_tf_age_) ||
+            (max_tf_future_skew_ > 0.0 && tf_age < -max_tf_future_skew_)) {
+          PublishEmptyPath();
+          PublishStatus("no_path", tf_age > 0 ? "robot_tf_stale" : "robot_tf_future_skew");
+          return;
+        }
+      }
       start = Eigen::Vector3d(tf_robot.transform.translation.x,
                               tf_robot.transform.translation.y,
                               tf_robot.transform.translation.z - base_height_);
@@ -291,52 +353,81 @@ class TgsGlobalPlannerRos2Node : public rclcpp::Node {
       PublishStatus("error", "no TF and no /initialpose");
       return;
     }
-    double gz = msg->pose.position.z;
-    if (is_rviz_2d && std::abs(gz) < 1e-4) {
-      std::lock_guard<std::mutex> lock(mutex_);
-      const double hint = (std::abs(default_goal_z_) > 1e-4) ? default_goal_z_ : start.z();
-      gz = Resolve2DHeightLocked(msg->pose.position.x, msg->pose.position.y, hint);
-    }
+    const bool treat_as_2d = is_rviz_2d && std::abs(msg->pose.position.z) < 1e-4;
+    const double gz = msg->pose.position.z - (goal_z_is_base_height_ ? base_height_ : 0.0);
     ExecutePlan(start, Eigen::Vector3d(msg->pose.position.x, msg->pose.position.y, gz),
-                msg->pose.orientation);
+                msg->pose.orientation, treat_as_2d);
   }
 
-  void ExecutePlan(const Eigen::Vector3d& start, const Eigen::Vector3d& goal,
-                   const geometry_msgs::msg::Quaternion& goal_quat) {
+  void ExecutePlan(const Eigen::Vector3d& start, const Eigen::Vector3d& raw_goal,
+                   const geometry_msgs::msg::Quaternion& goal_quat, bool treat_goal_as_2d) {
     std::vector<Eigen::Vector3d> raw_path;
     double plan_ms = 0.0;
     double used_radius = policy_.robot_radius;
     std::string diag_status = "ok";
+    Eigen::Vector3d resolved_goal = raw_goal;
+
     {
       std::lock_guard<std::mutex> lock(mutex_);
       if (!planner_) return;
       const auto t0 = std::chrono::steady_clock::now();
-      if (goal_region_xy_ > 0.0) {
-        raw_path = planner_->PlanInGoalRegion(start, goal, goal_region_xy_, goal_region_z_, policy_);
-      } else {
-        raw_path = planner_->Plan(start, goal, policy_);
+
+      const double hint_z = (std::abs(default_goal_z_) > 1e-4) ? default_goal_z_ : start.z();
+      const double snap_z = std::max(max_goal_snap_z_, policy_.height_tolerance);
+      const auto gres = planner_->ResolveGoal(raw_goal, snap_z, policy_, treat_goal_as_2d, hint_z);
+      if (gres.ok) {
+        resolved_goal = gres.resolved;
+      } else if (gres.status == "blocked_surface" && lock_goal_xy_) {
+        diag_status = "goal_blocked_surface";
+      } else if (lock_goal_xy_) {
+        diag_status = gres.status;
+      } else if (treat_goal_as_2d && std::isfinite(gres.resolved.z())) {
+        resolved_goal = gres.resolved;
       }
-      if (raw_path.size() < 2 && min_fallback_radius_ > 0.0) {
-        auto fb = planner_->PlanWithFallback(start, goal, policy_, min_fallback_radius_, &used_radius);
-        if (fb.size() >= 2 &&
-            (max_goal_snap_z_ <= 0.0 || std::abs(fb.back().z() - goal.z()) <= max_goal_snap_z_ + 1e-4)) {
-          raw_path = std::move(fb);
-        } else if (fb.size() >= 2) {
-          RCLCPP_WARN(get_logger(), "TGS ROS2 rejected fallback with excessive vertical goal shift (dz=%.3fm > %.2fm)",
-                      fb.back().z() - goal.z(), max_goal_snap_z_);
-          diag_status = "goal_vertical_shift_exceeded";
+
+      if (diag_status == "ok") {
+        if (!lock_goal_xy_ && use_goal_region_search_ && goal_region_xy_ > 0.0) {
+          raw_path = planner_->PlanInGoalRegion(start, resolved_goal, goal_region_xy_, goal_region_z_, policy_);
+        } else {
+          raw_path = planner_->Plan(start, resolved_goal, policy_);
         }
-      }
-      if (raw_path.size() < 2 && diag_status == "ok") {
-        diag_status = planner_->Diagnose(start, goal, policy_).status;
+        if (raw_path.size() < 2 && allow_radius_fallback_ && min_fallback_radius_ > 0.0) {
+          auto fb = planner_->PlanWithFallback(start, resolved_goal, policy_, min_fallback_radius_, &used_radius);
+          if (fb.size() >= 2) {
+            const double dz = std::abs(fb.back().z() - resolved_goal.z());
+            const double dxy = (fb.back().head<2>() - resolved_goal.head<2>()).norm();
+            if ((max_goal_snap_z_ > 0.0 && dz > max_goal_snap_z_ + 1e-4) ||
+                (lock_goal_xy_ && dxy > 0.05) ||
+                (max_goal_snap_offset_ > 0.0 && dxy > max_goal_snap_offset_ + 1e-4)) {
+              diag_status = "goal_snap_offset_exceeded";
+            } else {
+              raw_path = std::move(fb);
+            }
+          }
+        }
+        if (raw_path.size() >= 2) {
+          const double start_off = (raw_path.front().head<2>() - start.head<2>()).norm();
+          const double goal_off = (raw_path.back().head<2>() - resolved_goal.head<2>()).norm();
+          if (max_path_start_offset_ > 0.0 && start_off > max_path_start_offset_ + 1e-4) {
+            raw_path.clear();
+            diag_status = "start_offset_exceeded";
+          } else if (max_goal_snap_offset_ > 0.0 && goal_off > max_goal_snap_offset_ + 1e-4) {
+            raw_path.clear();
+            diag_status = "goal_offset_exceeded";
+          }
+        }
+        if (raw_path.size() < 2 && diag_status == "ok") {
+          diag_status = planner_->Diagnose(start, resolved_goal, policy_).status;
+        }
       }
       plan_ms = std::chrono::duration<double, std::milli>(
                     std::chrono::steady_clock::now() - t0)
                     .count();
     }
+
     if (raw_path.size() < 2) {
       PublishEmptyPath();
-      PublishInteractionMarkers(&start, &goal, "NO PATH (" + diag_status + ")");
+      PublishInteractionMarkers(&start, &resolved_goal, "NO PATH (" + diag_status + ")");
       PublishStatus("no_path", diag_status, plan_ms, 0);
       return;
     }
@@ -357,7 +448,7 @@ class TgsGlobalPlannerRos2Node : public rclcpp::Node {
     line.type = visualization_msgs::msg::Marker::LINE_STRIP;
     line.action = visualization_msgs::msg::Marker::ADD;
     line.pose.orientation.w = 1.0;
-    line.scale.x = 0.07;
+    line.scale.x = path_marker_width_;
     line.color.r = 1.00f; line.color.g = 0.88f; line.color.b = 0.12f; line.color.a = 0.96f;
 
     for (std::size_t i = 0; i < dense.size(); ++i) {
@@ -379,7 +470,7 @@ class TgsGlobalPlannerRos2Node : public rclcpp::Node {
       body_msg.poses.push_back(pb);
 
       auto vp = ps.pose.position;
-      vp.z += 0.12;
+      vp.z += marker_z_offset_;
       line.points.push_back(vp);
     }
 
@@ -387,8 +478,8 @@ class TgsGlobalPlannerRos2Node : public rclcpp::Node {
     body_path_pub_->publish(body_msg);
     path_marker_pub_->publish(line);
 
-    const double shift_xy = (raw_path.back().head<2>() - goal.head<2>()).norm();
-    const double shift_z = raw_path.back().z() - goal.z();
+    const double shift_xy = (raw_path.back().head<2>() - raw_goal.head<2>()).norm();
+    const double shift_z = raw_path.back().z() - raw_goal.z();
     std::ostringstream lbl;
     lbl << std::fixed << std::setprecision(2) << total_len << " m | r=" << used_radius
         << " m | " << std::setprecision(1) << plan_ms << " ms";
@@ -404,25 +495,39 @@ class TgsGlobalPlannerRos2Node : public rclcpp::Node {
   rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr support_path_pub_, body_path_pub_;
   rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr path_marker_pub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr surface_pub_, interact_pub_;
-  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_pub_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_pub_, config_pub_;
 
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr goal_pose_sub_, goal_sub_;
   rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr init_pose_sub_;
   rclcpp::Subscription<geometry_msgs::msg::PointStamped>::SharedPtr click_sub_;
   rclcpp::Subscription<std_msgs::msg::Empty>::SharedPtr clear_sub_;
+  rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr cancel_srv_, reload_srv_;
 
   std::string map_file_, map_frame_, robot_frame_;
   double base_height_ = 0.48;
+  bool goal_z_is_base_height_ = false;
   tgs_core::PlanningPolicy policy_;
+  bool allow_radius_fallback_ = false;
   double min_fallback_radius_ = 0.15;
+  bool lock_goal_xy_ = true;
+  bool use_goal_region_search_ = false;
   double goal_region_xy_ = 0.30;
   double goal_region_z_ = 0.16;
-  double max_goal_snap_z_ = 0.16;
+  double max_goal_snap_z_ = 0.25;
+  double max_goal_snap_offset_ = 0.45;
+  double max_path_start_offset_ = 0.35;
+  double clicked_point_query_tol_ = 0.35;
   double path_densify_step_ = 0.10;
+  double max_tf_age_ = 0.50;
+  double max_tf_future_skew_ = 0.20;
+  bool enforce_tf_freshness_ = true;
   double default_start_z_ = 0.0;
   double default_goal_z_ = 0.0;
   double contour_step_ = 0.0;
   bool prewarm_clearance_ = true;
+  bool publish_surface_markers_ = true;
+  double marker_z_offset_ = 0.12;
+  double path_marker_width_ = 0.07;
 
   std::mutex mutex_;
   std::unique_ptr<tgs_core::SurfacePlanner> planner_;

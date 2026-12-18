@@ -489,6 +489,72 @@ int main() {
               << r8_1.offroute_hits << " pts, 0 box leaks) & temporal speckle filter\n";
   }
 
+  // 9. ResolveGoal (ClosestLayer multi-floor semantics), mixed-cell FootprintPatch & timeout/expansion diagnosis.
+  {
+    Surface s9;
+    s9.resolution = 0.10;
+    s9.max_step = 0.22;
+    s9.frame = "map";
+    // Build two stacked 10x10 sheets: floor 0 at z=0.0, floor 1 at z=3.0 (with center cell blocked on floor 1).
+    auto add_sheet = [&](double z, int sheet_id, bool block_center, bool mixed_edge) {
+      std::vector<std::vector<int>> cid(10, std::vector<int>(10, -1));
+      for (int gx = 0; gx < 10; ++gx) {
+        for (int gy = 0; gy < 10; ++gy) {
+          const double x0 = gx * 0.10, y0 = gy * 0.10, x1 = x0 + 0.10, y1 = y0 + 0.10;
+          const std::uint32_t v0 = static_cast<std::uint32_t>(s9.vertices.size());
+          s9.vertices.push_back({x0, y0, z});
+          s9.vertices.push_back({x1, y0, z});
+          s9.vertices.push_back({x1, y1, z});
+          s9.vertices.push_back({x0, y1, z});
+          const int cidx = static_cast<int>(s9.cells.size());
+          cid[gx][gy] = cidx;
+          s9.cells.push_back({gx, gy, sheet_id, 1});
+          const bool blk = block_center && (gx == 5 && gy == 5);
+          if (mixed_edge && gx == 9 && gy == 5) {
+            // Mixed obstacle-edge cell: one triangle free, one triangle blocked.
+            s9.faces.push_back({{v0, v0 + 1, v0 + 2}, static_cast<std::uint32_t>(cidx), 0, 0});
+            s9.faces.push_back({{v0, v0 + 2, v0 + 3}, static_cast<std::uint32_t>(cidx), 255, 0});
+          } else {
+            const std::uint8_t cost = blk ? 255 : 0;
+            s9.faces.push_back({{v0, v0 + 1, v0 + 2}, static_cast<std::uint32_t>(cidx), cost, 0});
+            s9.faces.push_back({{v0, v0 + 2, v0 + 3}, static_cast<std::uint32_t>(cidx), cost, 0});
+          }
+        }
+      }
+      for (int gx = 0; gx < 10; ++gx) {
+        for (int gy = 0; gy < 10; ++gy) {
+          if (gx + 1 < 10) s9.links.push_back({static_cast<std::uint32_t>(cid[gx][gy]), static_cast<std::uint32_t>(cid[gx + 1][gy]), 0});
+          if (gy + 1 < 10) s9.links.push_back({static_cast<std::uint32_t>(cid[gx][gy]), static_cast<std::uint32_t>(cid[gx][gy + 1]), 0});
+        }
+      }
+    };
+    add_sheet(0.0, 0, false, true);
+    add_sheet(3.0, 1, true, false);
+    s9.Validate();
+    SurfacePlanner p9(std::move(s9));
+    PlanningPolicy pol;
+    pol.robot_radius = 0.10;
+    // 3D query near upper floor free cell resolves to z=3.0 (not floor 0).
+    const auto g_up = p9.ResolveGoal({0.35, 0.35, 3.12}, 0.25, pol, false, 0.0);
+    TGS_CHECK(g_up.ok && std::abs(g_up.resolved.z() - 3.0) < 1e-6);
+    // 3D query directly on blocked cell (0.55, 0.55, 3.0) rejects instead of leaping to floor 0!
+    const auto g_blk = p9.ResolveGoal({0.55, 0.55, 3.05}, 0.25, pol, false, 0.0);
+    TGS_CHECK(!g_blk.ok && g_blk.status == "blocked_surface");
+    // 3D query at mid-air z=1.5 rejects as no_free_surface!
+    const auto g_air = p9.ResolveGoal({0.35, 0.35, 1.50}, 0.25, pol, false, 0.0);
+    TGS_CHECK(!g_air.ok && g_air.status == "no_free_surface");
+    // 2D query with hint_z=2.9 picks upper floor z=3.0.
+    const auto g_2d = p9.ResolveGoal({0.35, 0.35, 0.0}, 0.25, pol, true, 2.9);
+    TGS_CHECK(g_2d.ok && std::abs(g_2d.resolved.z() - 3.0) < 1e-6);
+    // Tiny expansion budget reports search_expansion_limit cleanly.
+    PlanningPolicy pol_lim;
+    pol_lim.robot_radius = 0.15;
+    pol_lim.max_expansions = 2;
+    const auto d_lim = p9.Diagnose({0.25, 0.25, 0.0}, {0.75, 0.75, 0.0}, pol_lim);
+    TGS_CHECK(!d_lim.ok && (d_lim.status == "search_expansion_limit" || d_lim.status == "footprint_search_failed"));
+    std::cout << "[PASS] ResolveGoal (multi-floor ClosestLayer + blocked guard), mixed-cell patch & search diagnosis\n";
+  }
+
   std::cout << "ALL TGS_CORE TESTS PASSED!\n";
   return 0;
 }

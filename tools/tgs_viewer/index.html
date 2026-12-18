@@ -1,0 +1,1578 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>TGS Viewer — Multi-Level Surface Map Inspector</title>
+<style>
+  :root {
+    --bg: #0a1017;
+    --panel: rgba(15, 22, 31, 0.90);
+    --panel-border: rgba(148, 178, 206, 0.16);
+    --text: #e2ecf5;
+    --muted: #8ea2b5;
+    --accent: #38b89a;
+    --accent-dim: rgba(56, 184, 154, 0.16);
+    --obs: #d97736;
+    --manual: #e04852;
+    --warn: #eab308;
+    --btn: rgba(255, 255, 255, 0.055);
+    --btn-hover: rgba(255, 255, 255, 0.11);
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 13px; user-select: none; }
+  #viewport { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+  #viewport.dragging { cursor: grabbing; }
+  #viewport.picking { cursor: crosshair; }
+  #hudCanvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+  /* Top toolbar */
+  .topbar {
+    position: fixed; top: 12px; left: 12px; right: 12px; z-index: 20;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    pointer-events: none;
+  }
+  .bar-group {
+    display: flex; align-items: center; gap: 6px; padding: 6px 10px;
+    background: var(--panel); border: 1px solid var(--panel-border);
+    border-radius: 10px; backdrop-filter: blur(12px); pointer-events: auto;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+  .brand { font-weight: 700; letter-spacing: 0.3px; color: var(--accent); padding-right: 6px; border-right: 1px solid var(--panel-border); }
+  .file-label { color: var(--muted); font-family: var(--mono); font-size: 12px; max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  button, .pill {
+    appearance: none; border: 1px solid var(--panel-border); background: var(--btn);
+    color: var(--text); padding: 5px 10px; border-radius: 7px; font-size: 12px;
+    cursor: pointer; transition: background 0.14s, border-color 0.14s, color 0.14s;
+    font-family: var(--font); white-space: nowrap;
+  }
+  button:hover { background: var(--btn-hover); border-color: rgba(148, 178, 206, 0.32); }
+  button.active { background: var(--accent-dim); border-color: var(--accent); color: #7ef2d6; }
+  button.danger { border-color: rgba(224, 72, 82, 0.45); color: #ff8c94; }
+  button.danger.active { background: rgba(224, 72, 82, 0.22); border-color: var(--manual); }
+  button.primary { background: rgba(56, 184, 154, 0.22); border-color: var(--accent); color: #9bf7e0; font-weight: 600; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  /* Left side panel */
+  .sidebar {
+    position: fixed; top: 60px; left: 12px; bottom: 44px; width: 286px; z-index: 18;
+    background: var(--panel); border: 1px solid var(--panel-border);
+    border-radius: 12px; backdrop-filter: blur(12px);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+    display: flex; flex-direction: column; overflow: hidden;
+    transition: transform 0.2s ease, opacity 0.2s ease;
+  }
+  .sidebar.collapsed { transform: translateX(-306px); opacity: 0; pointer-events: none; }
+  .sidebar-scroll { overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 14px; }
+  .sidebar-scroll::-webkit-scrollbar { width: 6px; }
+  .sidebar-scroll::-webkit-scrollbar-thumb { background: rgba(148, 178, 206, 0.22); border-radius: 3px; }
+
+  .sec-title {
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px;
+    color: var(--muted); margin-bottom: 7px; display: flex; align-items: center; justify-content: space-between;
+  }
+  .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .stat {
+    background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(148, 178, 206, 0.1);
+    border-radius: 7px; padding: 6px 8px;
+  }
+  .stat .k { font-size: 10px; color: var(--muted); }
+  .stat .v { font-size: 13px; font-family: var(--mono); margin-top: 2px; color: var(--text); }
+
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+  .row:last-child { margin-bottom: 0; }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 5px; }
+  .check-row {
+    display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; font-size: 12.5px;
+  }
+  .check-row input { accent-color: var(--accent); width: 14px; height: 14px; cursor: pointer; }
+  .swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; flex-shrink: 0; }
+
+  .slider-wrap { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+  .slider-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+  .slider-head span:last-child { font-family: var(--mono); color: var(--text); }
+  input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+  input[type="number"] {
+    width: 72px; background: rgba(0, 0, 0, 0.35); border: 1px solid var(--panel-border);
+    color: var(--text); border-radius: 6px; padding: 3px 6px; font-family: var(--mono); font-size: 12px;
+  }
+
+  .layer-list { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+  .hint-box {
+    background: rgba(56, 184, 154, 0.08); border: 1px solid rgba(56, 184, 154, 0.24);
+    border-radius: 8px; padding: 8px 9px; font-size: 11.5px; line-height: 1.5; color: #b8ded5;
+  }
+  .plan-result {
+    background: rgba(255, 255, 255, 0.04); border: 1px solid var(--panel-border);
+    border-radius: 8px; padding: 8px 9px; font-family: var(--mono); font-size: 11.5px;
+    line-height: 1.55; white-space: pre-wrap; color: var(--text); margin-top: 6px;
+  }
+
+  /* Bottom status bar */
+  .statusbar {
+    position: fixed; left: 12px; right: 12px; bottom: 10px; z-index: 18;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 5px 12px; background: var(--panel); border: 1px solid var(--panel-border);
+    border-radius: 8px; font-size: 11.5px; color: var(--muted); font-family: var(--mono);
+    backdrop-filter: blur(10px);
+  }
+  .status-right { display: flex; gap: 14px; }
+
+  /* Empty drop overlay */
+  .drop-empty {
+    position: fixed; inset: 0; z-index: 15; display: flex; align-items: center; justify-content: center;
+    pointer-events: none;
+  }
+  .drop-card {
+    pointer-events: auto; text-align: center; padding: 34px 42px; max-width: 480px;
+    background: rgba(15, 22, 31, 0.92); border: 1.5px dashed rgba(56, 184, 154, 0.5);
+    border-radius: 16px; backdrop-filter: blur(14px); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+  }
+  .drop-card h1 { font-size: 20px; color: var(--text); margin-bottom: 8px; }
+  .drop-card p { font-size: 13px; color: var(--muted); line-height: 1.65; margin-bottom: 18px; }
+  .drop-highlight {
+    position: fixed; inset: 0; z-index: 50; display: none; align-items: center; justify-content: center;
+    background: rgba(10, 16, 23, 0.72); border: 3px dashed var(--accent);
+    font-size: 20px; font-weight: 600; color: #9bf7e0; pointer-events: none;
+  }
+  .drop-highlight.show { display: flex; }
+
+  .toast {
+    position: fixed; top: 62px; left: 50%; transform: translateX(-50%); z-index: 60;
+    background: rgba(15, 24, 34, 0.95); border: 1px solid var(--accent); color: #c7f9ec;
+    padding: 7px 14px; border-radius: 8px; font-size: 12.5px; opacity: 0;
+    transition: opacity 0.2s; pointer-events: none; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  }
+  .toast.show { opacity: 1; }
+  .divider { height: 1px; background: var(--panel-border); margin: 2px 0; }
+</style>
+</head>
+<body>
+<canvas id="viewport"></canvas>
+<canvas id="hudCanvas"></canvas>
+
+<div class="topbar">
+  <div class="bar-group">
+    <span class="brand">TGS Viewer</span>
+    <button id="btnToggleSide" title="折叠/展开侧栏">面板</button>
+    <button id="btnOpenTgs" class="primary">打开 .tgs</button>
+    <button id="btnOpenOverlay" title="叠加轨迹 (.txt/.tum) 或路径 (.json)">叠加轨迹/路径</button>
+    <span id="fileName" class="file-label">未加载地图</span>
+  </div>
+  <div class="bar-group">
+    <button id="btnModeOrbit" class="active" title="漫游/查点 (Esc)">漫游</button>
+    <button id="btnModeEdit" title="编辑手动禁行区">编辑禁行</button>
+    <button id="btnModePlan" style="display:none" title="在线 C++ 路径试算">规划路径</button>
+    <span style="width:1px;height:16px;background:var(--panel-border);margin:0 2px"></span>
+    <button id="btnViewTop" title="俯视图 (T)">俯视</button>
+    <button id="btnViewSide" title="侧视图 (S)">侧视</button>
+    <button id="btnViewFit" title="自适应视角 (R)">重置视角</button>
+  </div>
+</div>
+
+<aside id="sidebar" class="sidebar">
+  <div class="sidebar-scroll">
+    <!-- Map Stats -->
+    <div>
+      <div class="sec-title"><span>地图信息</span><span id="frameTag" style="font-family:var(--mono)"></span></div>
+      <div class="stat-grid">
+        <div class="stat"><div class="k">分辨率 / 最大步高</div><div class="v" id="stRes">—</div></div>
+        <div class="stat"><div class="k">高程范围 Z (m)</div><div class="v" id="stZ">—</div></div>
+        <div class="stat"><div class="k">可通行三角面</div><div class="v" id="stWalk">—</div></div>
+        <div class="stat"><div class="k">阻挡 / 手动禁行</div><div class="v" id="stObs">—</div></div>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <!-- Floor & Z Slice -->
+    <div>
+      <div class="sec-title"><span>楼层与高度切片</span><button id="btnResetZ" style="padding:2px 6px;font-size:11px">全高程</button></div>
+      <div id="layerButtons" class="layer-list"></div>
+      <div class="slider-wrap">
+        <div class="slider-head"><span>最小高度 Z min</span><span id="lblZMin">0.00 m</span></div>
+        <input id="slZMin" type="range" min="0" max="1" step="0.02" value="0" />
+      </div>
+      <div class="slider-wrap">
+        <div class="slider-head"><span>最大高度 Z max</span><span id="lblZMax">1.00 m</span></div>
+        <input id="slZMax" type="range" min="0" max="1" step="0.02" value="1" />
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <!-- Display -->
+    <div>
+      <div class="sec-title"><span>显示图层</span></div>
+      <label class="check-row"><input id="chkWalk" type="checkbox" checked /><span class="swatch" style="background:var(--accent)"></span>可通行面（单色哑光）</label>
+      <label class="check-row"><input id="chkObs" type="checkbox" checked /><span class="swatch" style="background:var(--obs)"></span>扫描阻挡面</label>
+      <label class="check-row"><input id="chkManual" type="checkbox" checked /><span class="swatch" style="background:var(--manual)"></span>手动禁行面</label>
+      <label class="check-row"><input id="chkGrid" type="checkbox" checked /><span class="swatch" style="background:#33485c"></span>参考地面网格</label>
+      <label class="check-row"><input id="chkTraj" type="checkbox" checked /><span class="swatch" style="background:#38bdf8"></span>叠加轨迹 (<span id="lblTrajCnt">0</span> 点)</label>
+      <label class="check-row"><input id="chkRoute" type="checkbox" checked /><span class="swatch" style="background:#facc15"></span>规划路径 (<span id="lblRouteCnt">0</span> 点)</label>
+      <div class="btn-row" style="margin-top:6px">
+        <button id="btnClearOverlays" style="font-size:11.5px">清空轨迹/路径</button>
+      </div>
+    </div>
+
+    <!-- Edit Section -->
+    <div id="editSection" style="display:none">
+      <div class="divider" style="margin-bottom:12px"></div>
+      <div class="sec-title"><span>手动禁行区编辑器</span><span id="dirtyTag" style="color:var(--warn)"></span></div>
+      <div class="btn-row" style="margin-bottom:8px">
+        <button id="btnBrushBlock" class="danger active" title="快捷键 1">1 禁行</button>
+        <button id="btnBrushErase" title="快捷键 2">2 擦除手动</button>
+        <button id="btnBrushRestore" title="快捷键 3">3 恢复原图</button>
+      </div>
+      <div class="slider-wrap">
+        <div class="slider-head"><span>画刷半径</span><span id="lblBrushR">0.35 m</span></div>
+        <input id="slBrushR" type="range" min="0.12" max="1.80" step="0.02" value="0.35" />
+      </div>
+      <div class="btn-row" style="margin-bottom:8px">
+        <button id="btnUndo" disabled>撤销 (Ctrl+Z)</button>
+        <button id="btnRedo" disabled>重做 (Ctrl+Y)</button>
+      </div>
+      <div class="btn-row" style="margin-bottom:8px">
+        <button id="btnExportTgs" class="primary">导出 .tgs 地图</button>
+      </div>
+      <div class="hint-box">
+        左键拖动画刷涂抹，右键拖拽旋转视角，滚轮缩放。<br/>
+        编辑严格遵循当前高度切片，避免误伤上下楼层。
+      </div>
+    </div>
+
+    <!-- Plan Section (enabled when served by python3 -m tgs_py view) -->
+    <div id="planSection" style="display:none">
+      <div class="divider" style="margin-bottom:12px"></div>
+      <div class="sec-title"><span>在线 C++ 规划试算</span></div>
+      <div class="row">
+        <span style="color:var(--muted)">机器人半径 (m)</span>
+        <input id="inpRadius" type="number" step="0.02" min="0.05" max="1.2" value="0.30" />
+      </div>
+      <div class="row">
+        <span style="color:var(--muted)">边界范围 / 权重</span>
+        <div style="display:flex;gap:4px">
+          <input id="inpBRange" type="number" step="0.05" min="0.1" max="2.0" value="0.70" style="width:58px" />
+          <input id="inpBWeight" type="number" step="0.5" min="0" max="10" value="3.0" style="width:52px" />
+        </div>
+      </div>
+      <div class="btn-row" style="margin-top:6px">
+        <button id="btnPickStart" class="active">点选起点</button>
+        <button id="btnPickGoal">点选终点</button>
+        <button id="btnExportRoute" disabled>导出路径 JSON</button>
+      </div>
+      <div id="planInfo" class="plan-result">在可通行面上依次左键点击起点和终点。</div>
+    </div>
+  </div>
+</aside>
+
+<div id="dropEmpty" class="drop-empty">
+  <div class="drop-card">
+    <h1>TGS 多层地表地图查看器</h1>
+    <p>
+      将任意 <code>.tgs</code> 地图文件直接拖入此窗口，即可离线三维浏览、按楼层高度切片、查点测坡度或绘制手动禁行区。<br/>
+      也支持拖入 <code>.txt / .tum</code> 轨迹与 <code>route.json</code> 路径叠加对照。
+    </p>
+    <button id="btnEmptyOpen" class="primary" style="padding:9px 20px;font-size:13.5px">选择 .tgs 文件打开</button>
+  </div>
+</div>
+
+<div id="dropHighlight" class="drop-highlight">松开鼠标以载入 .tgs 地图 / 轨迹 / 路径</div>
+<div id="toast" class="toast"></div>
+
+<div class="statusbar">
+  <div id="pickStatus">提示：左键拖拽旋转 · 右键/Shift 拖拽平移 · 滚轮缩放 · 单击地表查点</div>
+  <div class="status-right">
+    <span id="camInfo"></span>
+    <span id="fpsInfo"></span>
+  </div>
+</div>
+
+<input id="fileTgsInput" type="file" accept=".tgs" style="display:none" />
+<input id="fileOverlayInput" type="file" accept=".txt,.tum,.json" style="display:none" />
+
+<script>
+(() => {
+  'use strict';
+
+  /* ======================== 1. TGS Binary Codec (Pure Browser) ======================== */
+  const MAGIC = [84, 71, 83, 83, 85, 82, 70, 1]; // "TGSSURF\x01"
+  const MANUAL_BLOCK_COST = 254;
+
+  const CRC_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      t[i] = c >>> 0;
+    }
+    return t;
+  })();
+
+  function crc32Update(seed, bytes, start = 0, end = bytes.length) {
+    let c = (seed ^ 0xffffffff) >>> 0;
+    for (let i = start; i < end; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+
+  async function zlibDecompress(u8) {
+    if (typeof DecompressionStream === 'undefined') {
+      throw new Error('当前浏览器不支持 DecompressionStream，请使用新版 Chrome / Edge / Firefox');
+    }
+    const ds = new DecompressionStream('deflate');
+    const writer = ds.writable.getWriter();
+    writer.write(u8);
+    writer.close();
+    const chunks = [];
+    const reader = ds.readable.getReader();
+    let total = 0;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      total += value.byteLength;
+    }
+    const out = new Uint8Array(total);
+    let off = 0;
+    for (const c of chunks) { out.set(c, off); off += c.byteLength; }
+    return out;
+  }
+
+  async function zlibCompress(u8) {
+    const cs = new CompressionStream('deflate');
+    const writer = cs.writable.getWriter();
+    writer.write(u8);
+    writer.close();
+    const chunks = [];
+    const reader = cs.readable.getReader();
+    let total = 0;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      total += value.byteLength;
+    }
+    const out = new Uint8Array(total);
+    let off = 0;
+    for (const c of chunks) { out.set(c, off); off += c.byteLength; }
+    return out;
+  }
+
+  function decodeColumnBytes(src, offset, rows, width, itemsize) {
+    const rowBytes = width * itemsize;
+    const out = new Uint8Array(rows * rowBytes);
+    for (let b = 0; b < rowBytes; b++) {
+      const colBase = offset + b * rows;
+      for (let r = 0; r < rows; r++) out[r * rowBytes + b] = src[colBase + r];
+    }
+    if (itemsize === 4 && rows > 1) {
+      const view = new Uint32Array(out.buffer, out.byteOffset, rows * width);
+      for (let r = 1; r < rows; r++) {
+        const base = r * width, prev = base - width;
+        for (let c = 0; c < width; c++) view[base + c] = (view[base + c] + view[prev + c]) >>> 0;
+      }
+    }
+    return out;
+  }
+
+  function encodeColumnBytes(raw, rows, width, itemsize, dst, dstOffset) {
+    const rowBytes = width * itemsize;
+    const work = new Uint8Array(raw.length);
+    work.set(raw);
+    if (itemsize === 4 && rows > 1) {
+      const view = new Uint32Array(work.buffer, work.byteOffset, rows * width);
+      for (let r = rows - 1; r >= 1; r--) {
+        const base = r * width, prev = base - width;
+        for (let c = 0; c < width; c++) view[base + c] = (view[base + c] - view[prev + c]) >>> 0;
+      }
+    }
+    for (let b = 0; b < rowBytes; b++) {
+      const colBase = dstOffset + b * rows;
+      for (let r = 0; r < rows; r++) dst[colBase + r] = work[r * rowBytes + b];
+    }
+    return dstOffset + rows * rowBytes;
+  }
+
+  function faceKind(flags, i) {
+    const cost = flags[i * 2], status = flags[i * 2 + 1];
+    if (cost === 0 && status === 0) return 0; // walkable
+    if (cost === MANUAL_BLOCK_COST && status === 0) return 2; // manual no-go
+    return 1; // scanned obstacle
+  }
+
+  function detectLayers(centers, nf) {
+    if (!nf) return [];
+    let zMin = Infinity, zMax = -Infinity;
+    for (let i = 0; i < nf; i++) {
+      const z = centers[i * 3 + 2];
+      if (z < zMin) zMin = z;
+      if (z > zMax) zMax = z;
+    }
+    const span = zMax - zMin;
+    if (span < 1.8) {
+      return [{ label: `单层`, zMin, zMax }];
+    }
+    const binSize = 0.20;
+    const nBins = Math.max(1, Math.ceil((span + 0.01) / binSize));
+    const hist = new Int32Array(nBins);
+    for (let i = 0; i < nf; i++) {
+      const b = Math.min(nBins - 1, Math.max(0, Math.floor((centers[i * 3 + 2] - zMin) / binSize)));
+      hist[b]++;
+    }
+    const minPeak = Math.max(20, Math.floor(nf * 0.03));
+    const cands = [];
+    for (let b = 0; b < nBins; b++) {
+      const cnt = hist[b] + (b > 0 ? hist[b - 1] : 0) + (b + 1 < nBins ? hist[b + 1] : 0);
+      if (cnt < minPeak) continue;
+      if (hist[b] >= (b > 0 ? hist[b - 1] : 0) && hist[b] >= (b + 1 < nBins ? hist[b + 1] : 0)) {
+        cands.push({ count: cnt, z: zMin + (b + 0.5) * binSize });
+      }
+    }
+    cands.sort((a, b) => b.count - a.count);
+    const peaks = [];
+    for (const c of cands) {
+      if (peaks.every(p => Math.abs(c.z - p) >= 1.8)) peaks.push(c.z);
+    }
+    peaks.sort((a, b) => a - b);
+    if (peaks.length <= 1) {
+      const count = Math.min(6, Math.max(2, Math.round(span / 2.2)));
+      const step = span / count;
+      const out = [];
+      for (let k = 0; k < count; k++) {
+        out.push({ label: `${k + 1} 层`, zMin: zMin + k * step, zMax: k + 1 === count ? zMax : zMin + (k + 1) * step });
+      }
+      return out;
+    }
+    const cuts = [];
+    for (let i = 0; i + 1 < peaks.length; i++) cuts.push(0.5 * (peaks[i] + peaks[i + 1]));
+    return peaks.map((p, idx) => ({
+      label: `${idx + 1} 层`,
+      zMin: idx === 0 ? zMin : cuts[idx - 1],
+      zMax: idx === peaks.length - 1 ? zMax : cuts[idx],
+    }));
+  }
+
+  async function decodeTgs(arrayBuffer) {
+    const bytes = new Uint8Array(arrayBuffer);
+    if (bytes.length < 80) throw new Error('文件过小，不是有效的 .tgs 文件');
+    for (let i = 0; i < 8; i++) {
+      if (bytes[i] !== MAGIC[i]) throw new Error('文件头魔数不匹配，不是 TGSSURF v1 格式');
+    }
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const resolution = view.getFloat64(8, true);
+    const maxStep = view.getFloat64(16, true);
+    const nv = view.getUint32(24, true);
+    const nf = view.getUint32(28, true);
+    const nc = view.getUint32(32, true);
+    const ne = view.getUint32(36, true);
+    let frameEnd = 40;
+    while (frameEnd < 72 && bytes[frameEnd] !== 0) frameEnd++;
+    const frame = new TextDecoder().decode(bytes.subarray(40, frameEnd)) || 'map';
+    const storedLen = view.getUint32(72, true);
+    const storedCrc = view.getUint32(76, true);
+    const payload = bytes.subarray(80);
+    if (storedLen !== payload.length) throw new Error('载荷长度校验失败');
+    const calcCrc = crc32Update(crc32Update(0, bytes, 0, 76), payload);
+    if (calcCrc !== storedCrc) throw new Error('CRC32 校验失败，文件可能已损坏');
+
+    const raw = await zlibDecompress(payload);
+    const expected = nv * 24 + nf * 18 + nc * 16 + ne * 12;
+    if (raw.length !== expected) throw new Error(`解压字节数不匹配 (${raw.length} != ${expected})`);
+
+    let off = 0;
+    const vBytes = decodeColumnBytes(raw, off, nv, 3, 8); off += nv * 24;
+    const fBytes = decodeColumnBytes(raw, off, nf, 4, 4); off += nf * 16;
+    const bBytes = decodeColumnBytes(raw, off, nf, 2, 1); off += nf * 2;
+    const cBytes = decodeColumnBytes(raw, off, nc, 4, 4); off += nc * 16;
+    const eBytes = decodeColumnBytes(raw, off, ne, 3, 4);
+
+    const vertices = new Float64Array(vBytes.buffer, vBytes.byteOffset, nv * 3);
+    const faces = new Uint32Array(fBytes.buffer, fBytes.byteOffset, nf * 4);
+    const flags = new Uint8Array(bBytes);
+    const originalFlags = new Uint8Array(bBytes);
+    const cells = new Int32Array(cBytes.buffer, cBytes.byteOffset, nc * 4);
+    const links = new Uint32Array(eBytes.buffer, eBytes.byteOffset, ne * 3);
+
+    const centers = new Float32Array(nf * 3);
+    const normals = new Float32Array(nf * 3);
+    const bounds = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, minZ: Infinity, maxZ: -Infinity };
+    for (let i = 0; i < nv; i++) {
+      const x = vertices[i * 3], y = vertices[i * 3 + 1], z = vertices[i * 3 + 2];
+      if (x < bounds.minX) bounds.minX = x; if (x > bounds.maxX) bounds.maxX = x;
+      if (y < bounds.minY) bounds.minY = y; if (y > bounds.maxY) bounds.maxY = y;
+      if (z < bounds.minZ) bounds.minZ = z; if (z > bounds.maxZ) bounds.maxZ = z;
+    }
+    for (let i = 0; i < nf; i++) {
+      const i0 = faces[i * 4] * 3, i1 = faces[i * 4 + 1] * 3, i2 = faces[i * 4 + 2] * 3;
+      const ax = vertices[i0], ay = vertices[i0 + 1], az = vertices[i0 + 2];
+      const bx = vertices[i1], by = vertices[i1 + 1], bz = vertices[i1 + 2];
+      const cx = vertices[i2], cy = vertices[i2 + 1], cz = vertices[i2 + 2];
+      centers[i * 3] = (ax + bx + cx) / 3;
+      centers[i * 3 + 1] = (ay + by + cy) / 3;
+      centers[i * 3 + 2] = (az + bz + cz) / 3;
+      const ux = bx - ax, uy = by - ay, uz = bz - az;
+      const vx = cx - ax, vy = cy - ay, vz = cz - az;
+      let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      if (nz < 0) { nx = -nx; ny = -ny; nz = -nz; }
+      const nl = Math.hypot(nx, ny, nz) || 1;
+      normals[i * 3] = nx / nl; normals[i * 3 + 1] = ny / nl; normals[i * 3 + 2] = nz / nl;
+    }
+    const layers = detectLayers(centers, nf);
+    return { resolution, maxStep, frame, nv, nf, nc, ne, vertices, faces, flags, originalFlags, cells, links, centers, normals, bounds, layers };
+  }
+
+  async function encodeTgs(doc) {
+    const rawLen = doc.nv * 24 + doc.nf * 18 + doc.nc * 16 + doc.ne * 12;
+    const raw = new Uint8Array(rawLen);
+    let off = 0;
+    off = encodeColumnBytes(new Uint8Array(doc.vertices.buffer, doc.vertices.byteOffset, doc.nv * 24), doc.nv, 3, 8, raw, off);
+    off = encodeColumnBytes(new Uint8Array(doc.faces.buffer, doc.faces.byteOffset, doc.nf * 16), doc.nf, 4, 4, raw, off);
+    off = encodeColumnBytes(doc.flags, doc.nf, 2, 1, raw, off);
+    off = encodeColumnBytes(new Uint8Array(doc.cells.buffer, doc.cells.byteOffset, doc.nc * 16), doc.nc, 4, 4, raw, off);
+    encodeColumnBytes(new Uint8Array(doc.links.buffer, doc.links.byteOffset, doc.ne * 12), doc.ne, 3, 4, raw, off);
+
+    const payload = await zlibCompress(raw);
+    const out = new Uint8Array(80 + payload.length);
+    for (let i = 0; i < 8; i++) out[i] = MAGIC[i];
+    const view = new DataView(out.buffer);
+    view.setFloat64(8, doc.resolution, true);
+    view.setFloat64(16, doc.maxStep, true);
+    view.setUint32(24, doc.nv, true);
+    view.setUint32(28, doc.nf, true);
+    view.setUint32(32, doc.nc, true);
+    view.setUint32(36, doc.ne, true);
+    out.set(new TextEncoder().encode(doc.frame.slice(0, 31)), 40);
+    view.setUint32(72, payload.length, true);
+    const crc = crc32Update(crc32Update(0, out, 0, 76), payload);
+    view.setUint32(76, crc, true);
+    out.set(payload, 80);
+    return out;
+  }
+
+  /* ======================== 2. Minimal 3D Math ======================== */
+  function mat4Perspective(fovRad, aspect, near, far) {
+    const f = 1 / Math.tan(fovRad * 0.5);
+    const nf = 1 / (near - far);
+    return new Float32Array([
+      f / aspect, 0, 0, 0,
+      0, f, 0, 0,
+      0, 0, (far + near) * nf, -1,
+      0, 0, 2 * far * near * nf, 0,
+    ]);
+  }
+
+  function mat4LookAt(eye, target, up) {
+    let zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
+    let zl = Math.hypot(zx, zy, zz) || 1; zx /= zl; zy /= zl; zz /= zl;
+    let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx;
+    let xl = Math.hypot(xx, xy, xz);
+    if (xl < 1e-6) { xx = 1; xy = 0; xz = 0; xl = 1; }
+    xx /= xl; xy /= xl; xz /= xl;
+    const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+    return new Float32Array([
+      xx, yx, zx, 0,
+      xy, yy, zy, 0,
+      xz, yz, zz, 0,
+      -(xx * eye[0] + xy * eye[1] + xz * eye[2]),
+      -(yx * eye[0] + yy * eye[1] + yz * eye[2]),
+      -(zx * eye[0] + zy * eye[1] + zz * eye[2]),
+      1,
+    ]);
+  }
+
+  function mat4Mul(a, b) {
+    const out = new Float32Array(16);
+    for (let c = 0; c < 4; c++) {
+      for (let r = 0; r < 4; r++) {
+        out[c * 4 + r] =
+          a[0 * 4 + r] * b[c * 4 + 0] +
+          a[1 * 4 + r] * b[c * 4 + 1] +
+          a[2 * 4 + r] * b[c * 4 + 2] +
+          a[3 * 4 + r] * b[c * 4 + 3];
+      }
+    }
+    return out;
+  }
+
+  function mat4Invert(m) {
+    const inv = new Float32Array(16);
+    const a00 = m[0], a01 = m[1], a02 = m[2], a03 = m[3];
+    const a10 = m[4], a11 = m[5], a12 = m[6], a13 = m[7];
+    const a20 = m[8], a21 = m[9], a22 = m[10], a23 = m[11];
+    const a30 = m[12], a31 = m[13], a32 = m[14], a33 = m[15];
+    const b00 = a00 * a11 - a01 * a10, b01 = a00 * a12 - a02 * a10, b02 = a00 * a13 - a03 * a10;
+    const b03 = a01 * a12 - a02 * a11, b04 = a01 * a13 - a03 * a11, b05 = a02 * a13 - a03 * a12;
+    const b06 = a20 * a31 - a21 * a30, b07 = a20 * a32 - a22 * a30, b08 = a20 * a33 - a23 * a30;
+    const b09 = a21 * a32 - a22 * a31, b10 = a21 * a33 - a23 * a31, b11 = a22 * a33 - a23 * a32;
+    let det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06;
+    if (!det) return null;
+    det = 1.0 / det;
+    inv[0] = (a11 * b11 - a12 * b10 + a13 * b09) * det;
+    inv[1] = (a02 * b10 - a01 * b11 - a03 * b09) * det;
+    inv[2] = (a31 * b05 - a32 * b04 + a33 * b03) * det;
+    inv[3] = (a22 * b04 - a21 * b05 - a23 * b03) * det;
+    inv[4] = (a12 * b08 - a10 * b11 - a13 * b07) * det;
+    inv[5] = (a00 * b11 - a02 * b08 + a03 * b07) * det;
+    inv[6] = (a32 * b02 - a30 * b05 - a33 * b01) * det;
+    inv[7] = (a20 * b05 - a22 * b02 + a23 * b01) * det;
+    inv[8] = (a10 * b10 - a11 * b08 + a13 * b06) * det;
+    inv[9] = (a01 * b08 - a00 * b10 - a03 * b06) * det;
+    inv[10] = (a30 * b04 - a31 * b02 + a33 * b00) * det;
+    inv[11] = (a21 * b02 - a20 * b04 - a23 * b00) * det;
+    inv[12] = (a11 * b07 - a10 * b09 - a12 * b06) * det;
+    inv[13] = (a00 * b09 - a01 * b07 + a02 * b06) * det;
+    inv[14] = (a31 * b01 - a30 * b03 - a32 * b00) * det;
+    inv[15] = (a20 * b03 - a21 * b01 + a22 * b00) * det;
+    return inv;
+  }
+
+  /* ======================== 3. WebGL2 Renderer ======================== */
+  const canvas = document.getElementById('viewport');
+  const hud = document.getElementById('hudCanvas');
+  const hudCtx = hud.getContext('2d');
+  const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, preserveDrawingBuffer: true });
+  if (!gl) {
+    alert('当前浏览器未开启 WebGL2，无法渲染三维地图。');
+    return;
+  }
+
+  function compileShader(type, src) {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      throw new Error(gl.getShaderInfoLog(sh) || 'Shader compile error');
+    }
+    return sh;
+  }
+
+  function createProgram(vs, fs) {
+    const p = gl.createProgram();
+    gl.attachShader(p, compileShader(gl.VERTEX_SHADER, vs));
+    gl.attachShader(p, compileShader(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      throw new Error(gl.getProgramInfoLog(p) || 'Program link error');
+    }
+    return p;
+  }
+
+  // Smooth matte monochrome TGS surface shader with GPU Z-slice clipping
+  const meshProg = createProgram(
+    `#version 300 es
+    precision highp float;
+    layout(location=0) in vec3 aPos;
+    layout(location=1) in vec3 aNorm;
+    layout(location=2) in float aKind;
+    uniform mat4 uVP;
+    out vec3 vPos;
+    out vec3 vNorm;
+    out float vKind;
+    void main() {
+      vPos = aPos;
+      vNorm = aNorm;
+      vKind = aKind;
+      gl_Position = uVP * vec4(aPos, 1.0);
+    }`,
+    `#version 300 es
+    precision highp float;
+    in vec3 vPos;
+    in vec3 vNorm;
+    in float vKind;
+    uniform vec2 uZRange;
+    uniform vec3 uShowKinds;
+    out vec4 fragColor;
+    void main() {
+      if (vPos.z < uZRange.x - 0.001 || vPos.z > uZRange.y + 0.001) discard;
+      int k = int(vKind + 0.5);
+      if (k == 0 && uShowKinds.x < 0.5) discard;
+      if (k == 1 && uShowKinds.y < 0.5) discard;
+      if (k == 2 && uShowKinds.z < 0.5) discard;
+
+      vec3 n = normalize(vNorm);
+      if (!gl_FrontFacing) n = -n;
+      // Soft matte studio lighting: hemisphere + key + rim fill
+      vec3 keyDir = normalize(vec3(0.45, -0.55, 0.82));
+      vec3 fillDir = normalize(vec3(-0.6, 0.5, 0.45));
+      float diffKey = max(dot(n, keyDir), 0.0);
+      float diffFill = max(dot(n, fillDir), 0.0);
+      float hemi = 0.5 + 0.5 * n.z;
+      float light = 0.44 + 0.24 * hemi + 0.34 * diffKey + 0.14 * diffFill;
+
+      vec3 base;
+      if (k == 0) base = vec3(0.220, 0.722, 0.604);      // monochrome matte teal (#38b89a)
+      else if (k == 1) base = vec3(0.851, 0.467, 0.212); // scanned obstacle orange (#d97736)
+      else base = vec3(0.878, 0.282, 0.322);             // manual no-go crimson (#e04852)
+
+      vec3 col = clamp(base * light, 0.0, 1.0);
+      fragColor = vec4(col, 1.0);
+    }`
+  );
+
+  // Simple color line/point shader for grid, trajectory, planned route, brush ring
+  const lineProg = createProgram(
+    `#version 300 es
+    precision highp float;
+    layout(location=0) in vec3 aPos;
+    layout(location=1) in vec4 aCol;
+    uniform mat4 uVP;
+    uniform float uPointSize;
+    out vec4 vCol;
+    void main() {
+      vCol = aCol;
+      gl_Position = uVP * vec4(aPos, 1.0);
+      gl_PointSize = uPointSize;
+    }`,
+    `#version 300 es
+    precision highp float;
+    in vec4 vCol;
+    out vec4 fragColor;
+    void main() {
+      fragColor = vCol;
+    }`
+  );
+
+  /* ======================== 4. Application State ======================== */
+  const state = {
+    doc: null,
+    fileName: '',
+    dirty: false,
+    mode: 'orbit', // 'orbit' | 'edit' | 'plan'
+    brushMode: 'block', // 'block' | 'erase' | 'restore'
+    brushRadius: 0.35,
+    undoStack: [],
+    redoStack: [],
+    zMin: -10,
+    zMax: 10,
+    activeLayer: -1,
+    showWalk: true,
+    showObs: true,
+    showManual: true,
+    showGrid: true,
+    showTraj: true,
+    showRoute: true,
+    trajPts: [], // [[x,y,z], ...]
+    routePts: [],
+    hoverPt: null,
+    pickedPt: null,
+    serverCaps: { available: false, planner: false },
+    planStep: 'start', // 'start' | 'goal'
+    planStart: null,
+    planGoal: null,
+    lastRouteJson: null,
+    cam: { target: [0, 0, 0], dist: 16, yaw: -0.75, pitch: 0.62 },
+    vp: new Float32Array(16),
+    invVP: new Float32Array(16),
+    eye: [10, -10, 10],
+  };
+
+  // GPU buffers
+  const meshVao = gl.createVertexArray();
+  const meshPosBuf = gl.createBuffer();
+  const meshNormBuf = gl.createBuffer();
+  const meshKindBuf = gl.createBuffer();
+  let meshVertCount = 0;
+  let meshKindsArray = null;
+
+  const gridVao = gl.createVertexArray();
+  const gridBuf = gl.createBuffer();
+  let gridVertCount = 0;
+
+  const dynVao = gl.createVertexArray();
+  const dynBuf = gl.createBuffer();
+
+  function buildGrid(bounds) {
+    const cx = bounds ? Math.round(0.5 * (bounds.minX + bounds.maxX)) : 0;
+    const cy = bounds ? Math.round(0.5 * (bounds.minY + bounds.maxY)) : 0;
+    const z0 = bounds ? Math.floor(bounds.minZ * 2) / 2 - 0.02 : -0.02;
+    const span = bounds ? Math.max(16, Math.ceil(Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY) * 0.75)) : 20;
+    const half = Math.min(80, Math.ceil(span / 5) * 5);
+    const data = [];
+    const pushLine = (x1, y1, z1, x2, y2, z2, r, g, b, a) => {
+      data.push(x1, y1, z1, r, g, b, a, x2, y2, z2, r, g, b, a);
+    };
+    for (let i = -half; i <= half; i++) {
+      const major = (i % 5 === 0);
+      const a = major ? 0.24 : 0.09;
+      pushLine(cx + i, cy - half, z0, cx + i, cy + half, z0, 0.45, 0.62, 0.78, a);
+      pushLine(cx - half, cy + i, z0, cx + half, cy + i, z0, 0.45, 0.62, 0.78, a);
+    }
+    const arr = new Float32Array(data);
+    gridVertCount = arr.length / 7;
+    gl.bindVertexArray(gridVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gridBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 28, 12);
+    gl.bindVertexArray(null);
+  }
+  buildGrid(null);
+
+  function uploadMesh(doc) {
+    const nf = doc.nf;
+    meshVertCount = nf * 3;
+    const pos = new Float32Array(meshVertCount * 3);
+    const norm = new Float32Array(meshVertCount * 3);
+    const kinds = new Float32Array(meshVertCount);
+    const verts = doc.vertices, faces = doc.faces, flags = doc.flags, fNorms = doc.normals;
+
+    for (let i = 0; i < nf; i++) {
+      const k = faceKind(flags, i);
+      const nx = fNorms[i * 3], ny = fNorms[i * 3 + 1], nz = fNorms[i * 3 + 2];
+      for (let v = 0; v < 3; v++) {
+        const vi = faces[i * 4 + v] * 3;
+        const o = (i * 3 + v) * 3;
+        pos[o] = verts[vi]; pos[o + 1] = verts[vi + 1]; pos[o + 2] = verts[vi + 2];
+        norm[o] = nx; norm[o + 1] = ny; norm[o + 2] = nz;
+        kinds[i * 3 + v] = k;
+      }
+    }
+    meshKindsArray = kinds;
+
+    gl.bindVertexArray(meshVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, meshPosBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, pos, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, meshNormBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, norm, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, meshKindBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, kinds, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+  }
+
+  function refreshMeshKinds() {
+    if (!state.doc || !meshKindsArray) return;
+    const nf = state.doc.nf, flags = state.doc.flags;
+    for (let i = 0; i < nf; i++) {
+      const k = faceKind(flags, i);
+      meshKindsArray[i * 3] = k;
+      meshKindsArray[i * 3 + 1] = k;
+      meshKindsArray[i * 3 + 2] = k;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, meshKindBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, meshKindsArray);
+    updateStats();
+  }
+
+  /* ======================== 5. Picking & Raycasting ======================== */
+  function screenRay(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ny = 1 - ((clientY - rect.top) / rect.height) * 2;
+    const unproject = (ndcZ) => {
+      const m = state.invVP;
+      const x = m[0] * nx + m[4] * ny + m[8] * ndcZ + m[12];
+      const y = m[1] * nx + m[5] * ny + m[9] * ndcZ + m[13];
+      const z = m[2] * nx + m[6] * ny + m[10] * ndcZ + m[14];
+      const w = m[3] * nx + m[7] * ny + m[11] * ndcZ + m[15];
+      return [x / w, y / w, z / w];
+    };
+    const p0 = unproject(-1), p1 = unproject(1);
+    let dx = p1[0] - p0[0], dy = p1[1] - p0[1], dz = p1[2] - p0[2];
+    const dl = Math.hypot(dx, dy, dz) || 1;
+    return { o: p0, d: [dx / dl, dy / dl, dz / dl] };
+  }
+
+  function raycastSurface(clientX, clientY) {
+    const doc = state.doc;
+    if (!doc || !doc.nf) return null;
+    const { o, d } = screenRay(clientX, clientY);
+    const verts = doc.vertices, faces = doc.faces, flags = doc.flags, centers = doc.centers;
+    const zLo = state.zMin - 0.001, zHi = state.zMax + 0.001;
+    let bestT = Infinity, bestFace = -1, bestPt = null;
+
+    for (let i = 0; i < doc.nf; i++) {
+      const cz = centers[i * 3 + 2];
+      if (cz < zLo || cz > zHi) continue;
+      const k = faceKind(flags, i);
+      if ((k === 0 && !state.showWalk) || (k === 1 && !state.showObs) || (k === 2 && !state.showManual)) continue;
+
+      const i0 = faces[i * 4] * 3, i1 = faces[i * 4 + 1] * 3, i2 = faces[i * 4 + 2] * 3;
+      const ax = verts[i0], ay = verts[i0 + 1], az = verts[i0 + 2];
+      const e1x = verts[i1] - ax, e1y = verts[i1 + 1] - ay, e1z = verts[i1 + 2] - az;
+      const e2x = verts[i2] - ax, e2y = verts[i2 + 1] - ay, e2z = verts[i2 + 2] - az;
+      const px = d[1] * e2z - d[2] * e2y;
+      const py = d[2] * e2x - d[0] * e2z;
+      const pz = d[0] * e2y - d[1] * e2x;
+      const det = e1x * px + e1y * py + e1z * pz;
+      if (Math.abs(det) < 1e-9) continue;
+      const invDet = 1 / det;
+      const tx = o[0] - ax, ty = o[1] - ay, tz = o[2] - az;
+      const u = (tx * px + ty * py + tz * pz) * invDet;
+      if (u < -1e-5 || u > 1 + 1e-5) continue;
+      const qx = ty * e1z - tz * e1y;
+      const qy = tz * e1x - tx * e1z;
+      const qz = tx * e1y - ty * e1x;
+      const v = (d[0] * qx + d[1] * qy + d[2] * qz) * invDet;
+      if (v < -1e-5 || u + v > 1 + 1e-5) continue;
+      const t = (e2x * qx + e2y * qy + e2z * qz) * invDet;
+      if (t > 0.01 && t < bestT) {
+        bestT = t;
+        bestFace = i;
+        bestPt = [o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t];
+      }
+    }
+    if (bestFace < 0) return null;
+    const nz = Math.min(1, Math.max(-1, Math.abs(doc.normals[bestFace * 3 + 2])));
+    const slopeDeg = Math.acos(nz) * (180 / Math.PI);
+    return { face: bestFace, pt: bestPt, kind: faceKind(flags, bestFace), slopeDeg };
+  }
+
+  /* ======================== 6. Editor Brush + Undo/Redo ======================== */
+  let strokeChanges = null; // Map<faceIdx, [oldCost, oldStatus, newCost, newStatus]>
+
+  function applyBrushAt(pt) {
+    const doc = state.doc;
+    if (!doc || !pt) return;
+    const r2 = state.brushRadius * state.brushRadius;
+    const zBand = Math.max(0.45, state.brushRadius * 0.8);
+    const centers = doc.centers, flags = doc.flags, orig = doc.originalFlags;
+    const zLo = Math.max(state.zMin - 0.001, pt[2] - zBand);
+    const zHi = Math.min(state.zMax + 0.001, pt[2] + zBand);
+    let touched = 0;
+
+    for (let i = 0; i < doc.nf; i++) {
+      const cz = centers[i * 3 + 2];
+      if (cz < zLo || cz > zHi) continue;
+      const dx = centers[i * 3] - pt[0], dy = centers[i * 3 + 1] - pt[1];
+      if (dx * dx + dy * dy > r2) continue;
+
+      const curC = flags[i * 2], curS = flags[i * 2 + 1];
+      let nextC = curC, nextS = curS;
+      if (state.brushMode === 'block') {
+        if (curC === 0 && curS === 0) { nextC = MANUAL_BLOCK_COST; nextS = 0; }
+      } else if (state.brushMode === 'erase') {
+        if (curC === MANUAL_BLOCK_COST && curS === 0) { nextC = 0; nextS = 0; }
+      } else {
+        nextC = orig[i * 2]; nextS = orig[i * 2 + 1];
+      }
+      if (nextC !== curC || nextS !== curS) {
+        if (strokeChanges && !strokeChanges.has(i)) {
+          strokeChanges.set(i, [curC, curS, nextC, nextS]);
+        } else if (strokeChanges) {
+          const rec = strokeChanges.get(i);
+          rec[2] = nextC; rec[3] = nextS;
+        }
+        flags[i * 2] = nextC;
+        flags[i * 2 + 1] = nextS;
+        touched++;
+      }
+    }
+    if (touched > 0) {
+      state.dirty = true;
+      refreshMeshKinds();
+      updateEditButtons();
+    }
+  }
+
+  function finishStroke() {
+    if (strokeChanges && strokeChanges.size > 0) {
+      const batch = [];
+      for (const [idx, rec] of strokeChanges.entries()) {
+        if (rec[0] !== rec[2] || rec[1] !== rec[3]) batch.push([idx, rec[0], rec[1], rec[2], rec[3]]);
+      }
+      if (batch.length > 0) {
+        state.undoStack.push(batch);
+        state.redoStack.length = 0;
+        updateEditButtons();
+      }
+    }
+    strokeChanges = null;
+  }
+
+  function doUndo() {
+    if (!state.doc || !state.undoStack.length) return;
+    const batch = state.undoStack.pop();
+    const flags = state.doc.flags;
+    for (const [idx, oc, os] of batch) { flags[idx * 2] = oc; flags[idx * 2 + 1] = os; }
+    state.redoStack.push(batch);
+    state.dirty = state.undoStack.length > 0;
+    refreshMeshKinds();
+    updateEditButtons();
+  }
+
+  function doRedo() {
+    if (!state.doc || !state.redoStack.length) return;
+    const batch = state.redoStack.pop();
+    const flags = state.doc.flags;
+    for (const [idx, , , nc, ns] of batch) { flags[idx * 2] = nc; flags[idx * 2 + 1] = ns; }
+    state.undoStack.push(batch);
+    state.dirty = true;
+    refreshMeshKinds();
+    updateEditButtons();
+  }
+
+  /* ======================== 7. UI & File Loading ======================== */
+  const $ = (id) => document.getElementById(id);
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+  }
+
+  function updateStats() {
+    const doc = state.doc;
+    if (!doc) return;
+    let w = 0, o = 0, m = 0;
+    for (let i = 0; i < doc.nf; i++) {
+      const k = faceKind(doc.flags, i);
+      if (k === 0) w++; else if (k === 1) o++; else m++;
+    }
+    $('frameTag').textContent = `frame: ${doc.frame}`;
+    $('stRes').textContent = `${doc.resolution.toFixed(2)} / ${doc.maxStep.toFixed(2)} m`;
+    $('stZ').textContent = `${doc.bounds.minZ.toFixed(2)} ~ ${doc.bounds.maxZ.toFixed(2)}`;
+    $('stWalk').textContent = w.toLocaleString();
+    $('stObs').textContent = `${o.toLocaleString()} / ${m.toLocaleString()}`;
+    $('lblTrajCnt').textContent = state.trajPts.length.toLocaleString();
+    $('lblRouteCnt').textContent = state.routePts.length.toLocaleString();
+  }
+
+  function updateEditButtons() {
+    $('btnUndo').disabled = state.undoStack.length === 0;
+    $('btnRedo').disabled = state.redoStack.length === 0;
+    $('dirtyTag').textContent = state.dirty ? '未保存修改' : '';
+    $('btnBrushBlock').classList.toggle('active', state.brushMode === 'block');
+    $('btnBrushErase').classList.toggle('active', state.brushMode === 'erase');
+    $('btnBrushRestore').classList.toggle('active', state.brushMode === 'restore');
+  }
+
+  function setMode(mode) {
+    state.mode = mode;
+    $('btnModeOrbit').classList.toggle('active', mode === 'orbit');
+    $('btnModeEdit').classList.toggle('active', mode === 'edit');
+    $('btnModePlan').classList.toggle('active', mode === 'plan');
+    $('editSection').style.display = mode === 'edit' ? 'block' : 'none';
+    $('planSection').style.display = mode === 'plan' ? 'block' : 'none';
+    canvas.classList.toggle('picking', mode === 'edit' || mode === 'plan');
+  }
+
+  function fitCamera() {
+    const doc = state.doc;
+    if (!doc) return;
+    const b = doc.bounds;
+    state.cam.target = [0.5 * (b.minX + b.maxX), 0.5 * (b.minY + b.maxY), 0.5 * (b.minZ + b.maxZ)];
+    const span = Math.max(2.0, Math.hypot(b.maxX - b.minX, b.maxY - b.minY, b.maxZ - b.minZ));
+    state.cam.dist = span * 0.95;
+    state.cam.yaw = -0.78;
+    state.cam.pitch = 0.58;
+  }
+
+  function rebuildLayerButtons(doc) {
+    const host = $('layerButtons');
+    host.innerHTML = '';
+    const mkBtn = (label, idx, lo, hi) => {
+      const b = document.createElement('button');
+      b.textContent = label;
+      b.className = (state.activeLayer === idx) ? 'active' : '';
+      b.onclick = () => {
+        state.activeLayer = idx;
+        setZRange(lo, hi);
+        rebuildLayerButtons(doc);
+      };
+      host.appendChild(b);
+    };
+    mkBtn('全部楼层', -1, doc.bounds.minZ, doc.bounds.maxZ);
+    doc.layers.forEach((L, idx) => mkBtn(L.label, idx, L.zMin, L.zMax));
+  }
+
+  function setZRange(lo, hi) {
+    const doc = state.doc;
+    if (!doc) return;
+    state.zMin = Math.max(doc.bounds.minZ, Math.min(lo, hi));
+    state.zMax = Math.min(doc.bounds.maxZ, Math.max(lo, hi));
+    $('slZMin').value = state.zMin.toFixed(2);
+    $('slZMax').value = state.zMax.toFixed(2);
+    $('lblZMin').textContent = `${state.zMin.toFixed(2)} m`;
+    $('lblZMax').textContent = `${state.zMax.toFixed(2)} m`;
+  }
+
+  async function loadTgsBuffer(arrayBuffer, name) {
+    try {
+      const t0 = performance.now();
+      const doc = await decodeTgs(arrayBuffer);
+      state.doc = doc;
+      state.fileName = name;
+      state.dirty = false;
+      state.undoStack = [];
+      state.redoStack = [];
+      state.planStart = null;
+      state.planGoal = null;
+      state.activeLayer = -1;
+      uploadMesh(doc);
+      buildGrid(doc.bounds);
+      const pad = 0.05;
+      $('slZMin').min = (doc.bounds.minZ - pad).toFixed(2);
+      $('slZMin').max = (doc.bounds.maxZ + pad).toFixed(2);
+      $('slZMax').min = (doc.bounds.minZ - pad).toFixed(2);
+      $('slZMax').max = (doc.bounds.maxZ + pad).toFixed(2);
+      setZRange(doc.bounds.minZ, doc.bounds.maxZ);
+      rebuildLayerButtons(doc);
+      fitCamera();
+      $('fileName').textContent = name;
+      $('dropEmpty').style.display = 'none';
+      updateStats();
+      updateEditButtons();
+      showToast(`已载入 ${name}（${doc.nf.toLocaleString()} 面，${Math.round(performance.now() - t0)} ms）`);
+    } catch (err) {
+      console.error(err);
+      showToast(`载入失败：${err.message}`);
+    }
+  }
+
+  function parseOverlayText(text, name) {
+    const lower = name.toLowerCase();
+    if (lower.endsWith('.json')) {
+      const obj = JSON.parse(text);
+      const pts = Array.isArray(obj) ? obj : (obj.route || obj.waypoints || obj.path || obj.points);
+      if (!Array.isArray(pts) || !pts.length) throw new Error('JSON 中未找到 route / waypoints 数组');
+      state.routePts = pts.map(p => Array.isArray(p) ? [+p[0], +p[1], +(p[2] ?? 0)] : [+p.x, +p.y, +(p.z ?? 0)]);
+      updateStats();
+      showToast(`已叠加路径 ${name}（${state.routePts.length} 点）`);
+      return;
+    }
+    const pts = [];
+    for (const rawLine of text.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('#')) continue;
+      const parts = line.split(/[\s,]+/).map(Number);
+      if (parts.length >= 4 && Number.isFinite(parts[1]) && Number.isFinite(parts[2]) && Number.isFinite(parts[3])) {
+        pts.push([parts[1], parts[2], parts[3]]);
+      } else if (parts.length >= 3 && Number.isFinite(parts[0]) && Number.isFinite(parts[1]) && Number.isFinite(parts[2])) {
+        pts.push([parts[0], parts[1], parts[2]]);
+      }
+    }
+    if (!pts.length) throw new Error('未解析出有效轨迹坐标');
+    state.trajPts = pts;
+    updateStats();
+    showToast(`已叠加轨迹 ${name}（${pts.length} 点）`);
+  }
+
+  async function handleFile(file) {
+    const lower = file.name.toLowerCase();
+    if (lower.endsWith('.tgs')) {
+      await loadTgsBuffer(await file.arrayBuffer(), file.name);
+    } else if (lower.endsWith('.txt') || lower.endsWith('.tum') || lower.endsWith('.json')) {
+      try {
+        parseOverlayText(await file.text(), file.name);
+      } catch (e) {
+        showToast(`解析失败：${e.message}`);
+      }
+    } else {
+      showToast('支持 .tgs 地图、.txt/.tum 轨迹或 .json 路径');
+    }
+  }
+
+  /* ======================== 8. Optional Local Python Planner API ======================== */
+  async function requestServerPlan() {
+    if (!state.serverCaps.planner || !state.planStart || !state.planGoal) return;
+    $('planInfo').textContent = '规划计算中...';
+    try {
+      const body = {
+        start: state.planStart,
+        goal: state.planGoal,
+        robot_radius: parseFloat($('inpRadius').value) || 0.30,
+        boundary_range: parseFloat($('inpBRange').value) || 0.70,
+        boundary_weight: parseFloat($('inpBWeight').value) || 3.0,
+      };
+      const res = await fetch('/api/plan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      if (data.ok && Array.isArray(data.route) && data.route.length >= 2) {
+        state.routePts = data.route;
+        state.lastRouteJson = data;
+        $('btnExportRoute').disabled = false;
+        $('planInfo').textContent =
+          `状态: ok\n长度: ${data.length_m.toFixed(2)} m (${data.route.length} 点)\n耗时: ${data.plan_ms.toFixed(2)} ms\nΔZ: ${(data.route[data.route.length - 1][2] - data.route[0][2]).toFixed(2)} m`;
+      } else {
+        state.routePts = [];
+        $('btnExportRoute').disabled = true;
+        $('planInfo').textContent = `状态: ${data.status}\n起点: ${data.start_status} | 终点: ${data.goal_status}\n耗时: ${(data.plan_ms || 0).toFixed(2)} ms`;
+      }
+      updateStats();
+    } catch (err) {
+      $('planInfo').textContent = `规划失败: ${err.message}`;
+    }
+  }
+
+  async function probeServer() {
+    if (location.protocol === 'file:') return;
+    try {
+      const res = await fetch('/api/meta');
+      if (!res.ok) return;
+      const meta = await res.json();
+      state.serverCaps = { available: true, planner: !!meta.planner };
+      if (meta.planner) $('btnModePlan').style.display = '';
+      if (meta.map_name) {
+        const mRes = await fetch('/api/map.tgs');
+        if (mRes.ok) await loadTgsBuffer(await mRes.arrayBuffer(), meta.map_name);
+      }
+      if (meta.has_trajectory) {
+        const tRes = await fetch('/api/trajectory');
+        if (tRes.ok) parseOverlayText(await tRes.text(), 'trajectory.txt');
+      }
+      if (meta.has_route) {
+        const rRes = await fetch('/api/route.json');
+        if (rRes.ok) parseOverlayText(await rRes.text(), 'route.json');
+      }
+    } catch (_) {}
+  }
+
+  /* ======================== 9. Input Controls ======================== */
+  let dragKind = null; // 'orbit' | 'pan' | 'brush'
+  let lastX = 0, lastY = 0, downX = 0, downY = 0;
+
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  canvas.addEventListener('mousedown', e => {
+    downX = lastX = e.clientX;
+    downY = lastY = e.clientY;
+    if (state.mode === 'edit' && e.button === 0 && !e.shiftKey) {
+      dragKind = 'brush';
+      strokeChanges = new Map();
+      const hit = raycastSurface(e.clientX, e.clientY);
+      state.hoverPt = hit ? hit.pt : null;
+      if (hit) applyBrushAt(hit.pt);
+      return;
+    }
+    if (e.button === 2 || e.button === 1 || (e.button === 0 && e.shiftKey)) {
+      dragKind = (state.mode === 'edit' && e.button === 2) ? 'orbit' : 'pan';
+    } else if (e.button === 0) {
+      dragKind = 'orbit';
+    }
+    canvas.classList.add('dragging');
+  });
+
+  window.addEventListener('mousemove', e => {
+    const dx = e.clientX - lastX, dy = e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY;
+    if (dragKind === 'orbit') {
+      state.cam.yaw -= dx * 0.0065;
+      state.cam.pitch = Math.max(-1.52, Math.min(1.55, state.cam.pitch + dy * 0.0065));
+    } else if (dragKind === 'pan') {
+      const s = state.cam.dist * 0.0014;
+      const cy = Math.cos(state.cam.yaw), sy = Math.sin(state.cam.yaw);
+      // right vector in world XY: (-sy, cy, 0)
+      const rx = -sy, ry = cy;
+      // camera up projected
+      const sp = Math.sin(state.cam.pitch), cp = Math.cos(state.cam.pitch);
+      const ux = -cy * sp, uy = -sy * sp, uz = cp;
+      state.cam.target[0] += (-dx * rx + dy * ux) * s;
+      state.cam.target[1] += (-dx * ry + dy * uy) * s;
+      state.cam.target[2] += (dy * uz) * s;
+    } else if (dragKind === 'brush') {
+      const hit = raycastSurface(e.clientX, e.clientY);
+      state.hoverPt = hit ? hit.pt : null;
+      if (hit) applyBrushAt(hit.pt);
+    } else if (state.mode === 'edit' && state.doc) {
+      const hit = raycastSurface(e.clientX, e.clientY);
+      state.hoverPt = hit ? hit.pt : null;
+    }
+  });
+
+  window.addEventListener('mouseup', e => {
+    const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
+    if (dragKind === 'brush') finishStroke();
+    const wasOrbit = dragKind === 'orbit';
+    dragKind = null;
+    canvas.classList.remove('dragging');
+
+    if (moved < 5 && e.button === 0 && e.target === canvas && state.doc) {
+      const hit = raycastSurface(e.clientX, e.clientY);
+      if (!hit) return;
+      if (state.mode === 'plan' && wasOrbit) {
+        if (state.planStep === 'start') {
+          state.planStart = hit.pt;
+          state.planStep = 'goal';
+          $('btnPickStart').classList.remove('active');
+          $('btnPickGoal').classList.add('active');
+          $('planInfo').textContent = `起点已选: (${hit.pt.map(v => v.toFixed(2)).join(', ')})\n请点击目标点...`;
+        } else {
+          state.planGoal = hit.pt;
+          state.planStep = 'start';
+          $('btnPickGoal').classList.remove('active');
+          $('btnPickStart').classList.add('active');
+          requestServerPlan();
+        }
+      } else if (state.mode === 'orbit' && wasOrbit) {
+        state.pickedPt = hit.pt;
+        const kindTxt = hit.kind === 0 ? '可通行面' : (hit.kind === 1 ? '扫描阻挡' : '手动禁行');
+        $('pickStatus').textContent =
+          `拾取点: X=${hit.pt[0].toFixed(3)} m  Y=${hit.pt[1].toFixed(3)} m  Z=${hit.pt[2].toFixed(3)} m  |  ${kindTxt}  |  坡角 ${hit.slopeDeg.toFixed(1)}°`;
+      }
+    }
+  });
+
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    const factor = Math.exp(e.deltaY * 0.0011);
+    state.cam.dist = Math.max(0.6, Math.min(240, state.cam.dist * factor));
+  }, { passive: false });
+
+  // Drag & Drop files
+  let dragDepth = 0;
+  window.addEventListener('dragenter', e => { e.preventDefault(); dragDepth++; $('dropHighlight').classList.add('show'); });
+  window.addEventListener('dragover', e => e.preventDefault());
+  window.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) $('dropHighlight').classList.remove('show'); });
+  window.addEventListener('drop', async e => {
+    e.preventDefault(); dragDepth = 0; $('dropHighlight').classList.remove('show');
+    for (const f of e.dataTransfer.files) await handleFile(f);
+  });
+
+  // Buttons & Keyboard
+  $('btnToggleSide').onclick = () => $('sidebar').classList.toggle('collapsed');
+  $('btnOpenTgs').onclick = $('btnEmptyOpen').onclick = () => $('fileTgsInput').click();
+  $('btnOpenOverlay').onclick = () => $('fileOverlayInput').click();
+  $('fileTgsInput').onchange = async e => { if (e.target.files[0]) await handleFile(e.target.files[0]); e.target.value = ''; };
+  $('fileOverlayInput').onchange = async e => { if (e.target.files[0]) await handleFile(e.target.files[0]); e.target.value = ''; };
+
+  $('btnModeOrbit').onclick = () => setMode('orbit');
+  $('btnModeEdit').onclick = () => setMode('edit');
+  $('btnModePlan').onclick = () => setMode('plan');
+  $('btnViewTop').onclick = () => { state.cam.pitch = 1.54; };
+  $('btnViewSide').onclick = () => { state.cam.pitch = 0.08; };
+  $('btnViewFit').onclick = () => fitCamera();
+
+  $('btnResetZ').onclick = () => {
+    if (!state.doc) return;
+    state.activeLayer = -1;
+    setZRange(state.doc.bounds.minZ, state.doc.bounds.maxZ);
+    rebuildLayerButtons(state.doc);
+  };
+  $('slZMin').oninput = e => {
+    state.activeLayer = -1;
+    const v = parseFloat(e.target.value);
+    setZRange(v, Math.max(v, state.zMax));
+    if (state.doc) rebuildLayerButtons(state.doc);
+  };
+  $('slZMax').oninput = e => {
+    state.activeLayer = -1;
+    const v = parseFloat(e.target.value);
+    setZRange(Math.min(state.zMin, v), v);
+    if (state.doc) rebuildLayerButtons(state.doc);
+  };
+
+  $('chkWalk').onchange = e => { state.showWalk = e.target.checked; };
+  $('chkObs').onchange = e => { state.showObs = e.target.checked; };
+  $('chkManual').onchange = e => { state.showManual = e.target.checked; };
+  $('chkGrid').onchange = e => { state.showGrid = e.target.checked; };
+  $('chkTraj').onchange = e => { state.showTraj = e.target.checked; };
+  $('chkRoute').onchange = e => { state.showRoute = e.target.checked; };
+  $('btnClearOverlays').onclick = () => { state.trajPts = []; state.routePts = []; state.planStart = null; state.planGoal = null; updateStats(); };
+
+  $('btnBrushBlock').onclick = () => { state.brushMode = 'block'; updateEditButtons(); };
+  $('btnBrushErase').onclick = () => { state.brushMode = 'erase'; updateEditButtons(); };
+  $('btnBrushRestore').onclick = () => { state.brushMode = 'restore'; updateEditButtons(); };
+  $('slBrushR').oninput = e => { state.brushRadius = parseFloat(e.target.value); $('lblBrushR').textContent = `${state.brushRadius.toFixed(2)} m`; };
+  $('btnUndo').onclick = doUndo;
+  $('btnRedo').onclick = doRedo;
+
+  $('btnExportTgs').onclick = async () => {
+    if (!state.doc) return;
+    try {
+      const u8 = await encodeTgs(state.doc);
+      const blob = new Blob([u8], { type: 'application/octet-stream' });
+      const a = document.createElement('a');
+      const base = (state.fileName || 'map.tgs').replace(/\.tgs$/i, '');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${base}_edited.tgs`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+      state.dirty = false;
+      updateEditButtons();
+      showToast(`已导出 ${a.download}（${(u8.length / 1024).toFixed(1)} KB）`);
+    } catch (err) {
+      showToast(`导出失败：${err.message}`);
+    }
+  };
+
+  $('btnPickStart').onclick = () => { state.planStep = 'start'; $('btnPickStart').classList.add('active'); $('btnPickGoal').classList.remove('active'); };
+  $('btnPickGoal').onclick = () => { state.planStep = 'goal'; $('btnPickGoal').classList.add('active'); $('btnPickStart').classList.remove('active'); };
+  $('btnExportRoute').onclick = () => {
+    if (!state.lastRouteJson) return;
+    const blob = new Blob([JSON.stringify(state.lastRouteJson, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'tgs_route.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  };
+
+  window.addEventListener('keydown', e => {
+    if (e.target.tagName === 'INPUT') return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); doUndo(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); doRedo(); return; }
+    const k = e.key.toLowerCase();
+    if (k === 't') state.cam.pitch = 1.54;
+    else if (k === 's') state.cam.pitch = 0.08;
+    else if (k === 'r' || k === 'f') fitCamera();
+    else if (k === 'escape') setMode('orbit');
+    else if (state.mode === 'edit' && k === '1') { state.brushMode = 'block'; updateEditButtons(); }
+    else if (state.mode === 'edit' && k === '2') { state.brushMode = 'erase'; updateEditButtons(); }
+    else if (state.mode === 'edit' && k === '3') { state.brushMode = 'restore'; updateEditButtons(); }
+  });
+
+  /* ======================== 10. Render Loop + Axis Gizmo ======================== */
+  function drawDynamicLines(verts7, mode, ptSize = 1) {
+    if (!verts7.length) return;
+    gl.useProgram(lineProg);
+    gl.uniformMatrix4fv(gl.getUniformLocation(lineProg, 'uVP'), false, state.vp);
+    gl.uniform1f(gl.getUniformLocation(lineProg, 'uPointSize'), ptSize);
+    gl.bindVertexArray(dynVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, dynBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts7), gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 28, 12);
+    gl.drawArrays(mode, 0, verts7.length / 7);
+    gl.bindVertexArray(null);
+  }
+
+  function drawGizmo(viewMat) {
+    const dpr = window.devicePixelRatio || 1;
+    const w = hud.width, h = hud.height;
+    hudCtx.clearRect(0, 0, w, h);
+    const ox = w - 58 * dpr, oy = h - 78 * dpr, len = 30 * dpr;
+    const axes = [
+      { v: [1, 0, 0], c: '#ef4444', l: 'X' },
+      { v: [0, 1, 0], c: '#22c55e', l: 'Y' },
+      { v: [0, 0, 1], c: '#3b82f6', l: 'Z' },
+    ];
+    const proj = axes.map(a => {
+      const vx = viewMat[0] * a.v[0] + viewMat[4] * a.v[1] + viewMat[8] * a.v[2];
+      const vy = viewMat[1] * a.v[0] + viewMat[5] * a.v[1] + viewMat[9] * a.v[2];
+      const vz = viewMat[2] * a.v[0] + viewMat[6] * a.v[1] + viewMat[10] * a.v[2];
+      return { ...a, x: ox + vx * len, y: oy - vy * len, z: vz };
+    }).sort((a, b) => a.z - b.z);
+    hudCtx.lineWidth = 2 * dpr;
+    hudCtx.font = `bold ${11 * dpr}px ${getComputedStyle(document.body).fontFamily}`;
+    hudCtx.textAlign = 'center';
+    hudCtx.textBaseline = 'middle';
+    for (const a of proj) {
+      hudCtx.strokeStyle = a.c;
+      hudCtx.beginPath(); hudCtx.moveTo(ox, oy); hudCtx.lineTo(a.x, a.y); hudCtx.stroke();
+      hudCtx.fillStyle = a.c;
+      hudCtx.fillText(a.l, ox + (a.x - ox) * 1.28, oy + (a.y - oy) * 1.28);
+    }
+  }
+
+  let frames = 0, lastFpsT = performance.now();
+  function render() {
+    const dpr = window.devicePixelRatio || 1;
+    const cw = Math.floor(canvas.clientWidth * dpr), ch = Math.floor(canvas.clientHeight * dpr);
+    if (canvas.width !== cw || canvas.height !== ch) {
+      canvas.width = hud.width = cw;
+      canvas.height = hud.height = ch;
+    }
+
+    const { target, dist, yaw, pitch } = state.cam;
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const eye = [target[0] + dist * cp * Math.cos(yaw), target[1] + dist * cp * Math.sin(yaw), target[2] + dist * sp];
+    state.eye = eye;
+    const view = mat4LookAt(eye, target, [0, 0, 1]);
+    const proj = mat4Perspective(45 * Math.PI / 180, cw / Math.max(1, ch), Math.max(0.05, dist * 0.005), Math.max(200, dist * 12));
+    state.vp = mat4Mul(proj, view);
+    state.invVP = mat4Invert(state.vp) || state.invVP;
+
+    gl.viewport(0, 0, cw, ch);
+    gl.clearColor(0.039, 0.063, 0.090, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+    // 1. Grid
+    if (state.showGrid && gridVertCount > 0) {
+      gl.useProgram(lineProg);
+      gl.uniformMatrix4fv(gl.getUniformLocation(lineProg, 'uVP'), false, state.vp);
+      gl.uniform1f(gl.getUniformLocation(lineProg, 'uPointSize'), 1.0);
+      gl.bindVertexArray(gridVao);
+      gl.drawArrays(gl.LINES, 0, gridVertCount);
+      gl.bindVertexArray(null);
+    }
+
+    // 2. TGS Surface Mesh
+    if (meshVertCount > 0) {
+      gl.useProgram(meshProg);
+      gl.uniformMatrix4fv(gl.getUniformLocation(meshProg, 'uVP'), false, state.vp);
+      gl.uniform2f(gl.getUniformLocation(meshProg, 'uZRange'), state.zMin, state.zMax);
+      gl.uniform3f(gl.getUniformLocation(meshProg, 'uShowKinds'), state.showWalk ? 1 : 0, state.showObs ? 1 : 0, state.showManual ? 1 : 0);
+      gl.bindVertexArray(meshVao);
+      gl.drawArrays(gl.TRIANGLES, 0, meshVertCount);
+      gl.bindVertexArray(null);
+    }
+
+    // 3. Trajectory overlay
+    if (state.showTraj && state.trajPts.length >= 2) {
+      const line = [];
+      for (const p of state.trajPts) line.push(p[0], p[1], p[2] + 0.03, 0.22, 0.74, 0.97, 0.92);
+      drawDynamicLines(line, gl.LINE_STRIP);
+    }
+
+    // 4. Planned / loaded route overlay
+    if (state.showRoute && state.routePts.length >= 2) {
+      const line = [];
+      for (const p of state.routePts) line.push(p[0], p[1], p[2] + 0.06, 0.98, 0.80, 0.08, 1.0);
+      drawDynamicLines(line, gl.LINE_STRIP);
+      drawDynamicLines(line, gl.POINTS, 5.5 * dpr);
+    }
+
+    // 5. Markers (picked point, start/goal, editor brush ring)
+    const markers = [];
+    if (state.pickedPt && state.mode === 'orbit') {
+      markers.push(state.pickedPt[0], state.pickedPt[1], state.pickedPt[2] + 0.05, 1.0, 1.0, 1.0, 1.0);
+    }
+    if (state.planStart) markers.push(state.planStart[0], state.planStart[1], state.planStart[2] + 0.08, 0.13, 0.92, 0.56, 1.0);
+    if (state.planGoal) markers.push(state.planGoal[0], state.planGoal[1], state.planGoal[2] + 0.08, 0.97, 0.44, 0.44, 1.0);
+    if (markers.length) drawDynamicLines(markers, gl.POINTS, 10 * dpr);
+
+    if (state.mode === 'edit' && state.hoverPt) {
+      const ring = [];
+      const segs = 36, r = state.brushRadius;
+      const col = state.brushMode === 'block' ? [0.95, 0.32, 0.36, 0.95] : (state.brushMode === 'erase' ? [0.22, 0.85, 0.68, 0.95] : [0.98, 0.82, 0.22, 0.95]);
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        ring.push(state.hoverPt[0] + Math.cos(a) * r, state.hoverPt[1] + Math.sin(a) * r, state.hoverPt[2] + 0.05, ...col);
+      }
+      drawDynamicLines(ring, gl.LINE_STRIP);
+    }
+
+    drawGizmo(view);
+
+    frames++;
+    const now = performance.now();
+    if (now - lastFpsT > 500) {
+      $('fpsInfo').textContent = `${Math.round(frames * 1000 / (now - lastFpsT))} FPS`;
+      $('camInfo').textContent = `dist ${dist.toFixed(1)}m`;
+      frames = 0; lastFpsT = now;
+    }
+    requestAnimationFrame(render);
+  }
+
+  // Expose codec hooks for automated verification
+  window.__tgsViewer = { state, decodeTgs, encodeTgs, loadTgsBuffer, applyBrushAt };
+
+  probeServer();
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>

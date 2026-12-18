@@ -7,6 +7,7 @@ struct StairReturnEvidence {
  struct Node {Key key;Point sum{{0,0,0}};U count=0,parent=0;bool seed=false;};
  std::vector<unsigned char> ground;
  std::vector<double> branch_z;
+ std::unordered_map<Key,double,KeyHash> accepted_voxels;
  Json::Value report;
  StairReturnEvidence(const unified_surface::EvidenceInput&input,const PathIndex&path,double resolution,double max_step){
   ground.assign(input.raw.size(),0);branch_z.assign(input.raw.size(),NAN);
@@ -86,6 +87,12 @@ struct StairReturnEvidence {
     }if(explained)break;}
    if(explained){ground[row]=1;branch_z[row]=near.z;++risers;}
   }
+  for(U row=0;row<input.raw.size();++row){
+   if(!ground[row])continue;
+   const auto&q=input.raw[row];
+   const Key vk{coordinate(q[0],resolution),coordinate(q[1],resolution),coordinate(q[2],vertical)};
+   accepted_voxels.emplace(vk,branch_z[row]);
+  }
   report["available"]=true;report["candidate_original_returns"]=Json::UInt64(candidates);report["accepted_original_returns"]=Json::UInt64(accepted);
   report["evidence_bins"]=Json::UInt64(nodes.size());report["accepted_components"]=Json::UInt64(components);report["local_step_edges"]=Json::UInt64(edges);
   report["bracketed_original_riser_returns"]=Json::UInt64(risers);report["new_risers_propagate_evidence"]=false;
@@ -95,4 +102,16 @@ struct StairReturnEvidence {
   report["scope"]="measured connected stair evidence only; original finite geometry, label radius and body band unchanged";
  }
  bool explains(U row,double local_ground,double band)const{return row<ground.size()&&ground[row]&&std::abs(local_ground-branch_z[row])<=band;}
+ bool explainsPoint(const Point& q,double local_ground,double band,double resolution)const{
+  if(accepted_voxels.empty())return false;
+  const double vertical=.06;
+  const Key home{coordinate(q[0],resolution),coordinate(q[1],resolution),coordinate(q[2],vertical)};
+  for(int dz=-1;dz<=1;++dz){
+   I z;
+   if(!shifted(home.z,dz,z))continue;
+   const auto found=accepted_voxels.find({home.x,home.y,z});
+   if(found!=accepted_voxels.end()&&std::abs(local_ground-found->second)<=band)return true;
+  }
+  return false;
+ }
 };

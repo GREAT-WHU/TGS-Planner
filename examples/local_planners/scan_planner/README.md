@@ -35,6 +35,8 @@ roslaunch examples/local_planners/scan_planner/tgs_scan.launch \
 | `/tgs/sensor_pose` | Sensor odometry | Sensor pose stamped with the cloud |
 | `/tgs/obstacles` | World-frame LiDAR input | XYZ obstacles, low obstacles and confirmed exclusions |
 
+The example selects `profile:=quadruped` by default. See [engineering settings](../../../docs/ENGINEERING.md) for the fixed radius, boundary cost and timing constraints.
+
 The TGS wrapper already transforms the sensor data. The launch disables a second
 extrinsic transform. The upstream XYZ input cannot interpret TGS support labels.
 Use the obstacle cloud so ground points do not enter its obstacle layer. This

@@ -33,7 +33,7 @@ inline void support(Fixture& f,Rect b,double z,bool qualified_ground=true,
                     const std::function<bool(double,double)>& observed={}) {
   f.truth_support.push_back({b,{0,0,z}});
   // Four unlabelled RAW returns per0.1m cell. ground is a role subset of RAW,
-  // not an independent measurement or a PCT-derived traversability oracle.
+  // not an independent measurement or an external grid-derived traversability oracle.
   const double ds=.05;
   for(int ix=0;b.xmin+(ix+.5)*ds<b.xmax-1e-10;++ix)
     for(int iy=0;b.ymin+(iy+.5)*ds<b.ymax-1e-10;++iy) {

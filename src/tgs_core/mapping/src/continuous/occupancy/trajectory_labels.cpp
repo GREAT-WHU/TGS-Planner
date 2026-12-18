@@ -21,15 +21,7 @@ using unified_surface::SurfaceModel;
 using I=std::int64_t;
 using U=std::uint64_t;
 constexpr U absent=std::numeric_limits<U>::max();
-// These are the current GlobalParameters/WalkParameters defaults. Keeping the
-// point-only prototype independent of the legacy planner avoids constructing
-// another planner solely to obtain its binary labels. They are exported below.
-constexpr double body_radius=.28;
-constexpr double obstacle_margin=.03;
-constexpr double body_bottom=.24;
-constexpr double body_top=.40;
-constexpr double terrain_tolerance=.22;
-constexpr double clearance=body_radius+obstacle_margin;
+// Occupancy labeling parameters are read from SurfaceModel::config (zero hardcoded overrides).
 
 struct XY {
   I x=0,y=0;
@@ -89,9 +81,9 @@ struct PathIndex {
   double spacing;
   std::vector<Segment> segments;
   std::unordered_map<XY,std::vector<U>,Hash> buckets;
-  PathIndex(const std::vector<Point>& path,double resolution,double half_width,double maximum_segment)
+  PathIndex(const std::vector<Point>& path,double resolution,double half_width,double maximum_segment,double clearance_m)
       :spacing(std::max(.5,resolution)){
-    const double padding=std::max({half_width,clearance,.75})+resolution;
+    const double padding=std::max({half_width,clearance_m,.75})+resolution;
     std::vector<double>arc(path.size(),0);for(U i=1;i<path.size();++i)arc[i]=arc[i-1]+std::hypot(path[i][0]-path[i-1][0],path[i][1]-path[i-1][1]);
     for(std::size_t i=1;i<path.size();++i){
       const auto a=path[i-1],b=path[i];
@@ -132,6 +124,7 @@ struct PathIndex {
 };
 
 #include "stair_return_evidence.hpp"
+#include "structure_index.hpp"
 struct Envelope {
   double x0=INFINITY,y0=INFINITY,z0=INFINITY,x1=-INFINITY,y1=-INFINITY,z1=-INFINITY;
   bool used=false;U observations=0;
@@ -174,12 +167,32 @@ void labelGround(SurfaceModel& model,const unified_surface::EvidenceInput& input
   const auto began=std::chrono::steady_clock::now();
   const auto&cfg=model.config;const double r=cfg.resolution;
   if(!std::isfinite(r)||r<=0)throw std::invalid_argument("Invalid occupancy resolution");
+  const double body_radius=cfg.body_return_radius;
+  const double obstacle_margin=cfg.body_return_margin;
+  const double body_bottom=cfg.obstacle_min;
+  const double body_top=cfg.obstacle_max;
+  const double terrain_tolerance=cfg.terrain_tolerance;
+  const double clearance=body_radius+obstacle_margin;
+  const bool refine_edges=cfg.refine_obstacle_edges;
   model.label_leaves.clear();Columns columns(model.cells);
-  PathIndex path(ground_path,r,cfg.robot_half_width,cfg.trajectory_max_segment);
+  PathIndex path(ground_path,r,cfg.robot_half_width,cfg.trajectory_max_segment,clearance);
   StairReturnEvidence stair(input,path,r,cfg.max_step);
   std::vector<unsigned char> obstacle(model.cells.size(),0);
+  std::vector<Envelope> returns(refine_edges?model.cells.size():0);
   U raw_points=0,extra_points=0,tests=0,terrain_exclusions=0,body_exclusions=0,stair_exclusions=0,assignments=0;
   for(auto&c:model.cells){if(!valid(c))throw std::invalid_argument("Missing ground reference");c.cost=0;c.evidence&=~std::uint32_t(ObstacleProjection);}
+  StructureIndex structure(cfg);
+  auto index=[&](const auto& points) {
+    for(const auto& q:points) {
+      if(!finite(q)) throw std::invalid_argument("Nonfinite structure return");
+      const XY key{coordinate(q[0],r),coordinate(q[1],r)};
+      for(U id=columns.head(key);id!=absent;id=columns.next[id])
+        structure.observe(q,height(model.cells[id],q[0],q[1]));
+    }
+  };
+  index(input.raw);
+  index(input.obstacles);
+  U retained=0,low_assignments=0;
   auto collect=[&](const std::vector<Point>&points,bool extra){
     for(U row=0;row<points.size();++row){const auto&q=points[row];
       if(!finite(q))throw std::invalid_argument("Nonfinite occupancy return");
@@ -189,17 +202,34 @@ void labelGround(SurfaceModel& model,const unified_surface::EvidenceInput& input
       for(U id=head;id!=absent;id=columns.next[id]){
         const auto&c=model.cells[id];++tests;
         const double ground=height(c,q[0],q[1]),dz=q[2]-ground;
-        if(dz<body_bottom||dz>body_top)continue;
+        if(dz>body_top || dz<cfg.low_cluster_min_height)continue;
+        const bool low=dz<body_bottom;
+        if(low && (!cfg.protect_low_clusters ||
+            std::hypot(c.reference_plane[0],c.reference_plane[1])>cfg.low_cluster_max_slope ||
+            !structure.confirmed(q,ground,cfg.low_cluster_min_columns))) continue;
         if(!extra&&stair.explains(row,ground,cfg.max_step)){++stair_exclusions;continue;}
+        if(extra&&cfg.filter_extra_stair_returns&&stair.explainsPoint(q,ground,cfg.max_step,r)){++stair_exclusions;continue;}
         bool terrain=false;
         for(U witness=head;witness!=absent;witness=columns.next[witness]){
           const double h=height(model.cells[witness],q[0],q[1]);
-          if(std::abs(q[2]-h)<=cfg.support_band&&std::abs(h-ground)<=terrain_tolerance){terrain=true;break;}
+          if(witness!=id&&std::abs(q[2]-h)<=cfg.support_band&&std::abs(h-ground)<=terrain_tolerance){terrain=true;break;}
         }
         if(terrain){++terrain_exclusions;continue;}
-        // Retain the original branch-associated body-return filter. Its
-        // radius is unchanged; it is not the map's obstacle inflation radius.
-        if(path.match(q[0],q[1],ground,std::max(cfg.max_step,cfg.support_band),clearance).found){++body_exclusions;continue;}
+        // Proximity to historical poses alone is weak evidence of a body return.
+        const auto near=path.match(q[0],q[1],ground,std::max(cfg.max_step,cfg.support_band),clearance);
+        if(near.found){
+          // Across a sloping tread, the fitted ramp can put a normal
+          // riser inside the body height band. Confirm adjacent columns
+          // above the full step height before treating it as a wall.
+          const bool incline=near.grade>cfg.low_cluster_max_slope;
+          if((low && (incline || near.squared<body_radius*body_radius)) ||
+             (!low && !structure.confirmed(q,ground,cfg.low_cluster_min_columns,true))){
+            ++body_exclusions;continue;
+          }
+          ++retained;
+        }
+        if(low)++low_assignments;
+        if(refine_edges)returns[id].add(q);
         obstacle[id]=1;++assignments;
       }
     }
@@ -209,6 +239,28 @@ void labelGround(SurfaceModel& model,const unified_surface::EvidenceInput& input
   for(U i=0;i<model.cells.size();++i){auto&c=model.cells[i];
     c.cost=obstacle[i]?255:0;
     if(obstacle[i]){c.evidence|=ObstacleProjection;++blocked;}else ++free;
+  }
+  // Subdivide partially-blocked cells along walked/completed corridors so an obstacle
+  // touching only one corner of a cell does not steal the entire cell width at turns.
+  if(refine_edges){
+    const unsigned depth=std::max(1,std::min(4,cfg.obstacle_edge_subdivision_depth));
+    const unsigned n=1u<<depth;
+    const double pad=std::max(0.0,cfg.obstacle_edge_margin), size=r/n;
+    for(U id=0;id<model.cells.size();++id){
+      const auto& cell=model.cells[id];
+      const auto& box=returns[id];
+      if(!box.used||!(cell.evidence&(TrajectorySupport|BoundedCompletion)))continue;
+      auto occupied=[&](unsigned i,unsigned j){
+        const double x=cell.x*r+i*size, y=cell.y*r+j*size;
+        return x<=box.x1+pad && x+size>=box.x0-pad && y<=box.y1+pad && y+size>=box.y0-pad;
+      };
+      if(occupied(0,0)&&occupied(n-1,n-1))continue;
+      for(std::uint16_t i=0;i<n;++i)for(std::uint16_t j=0;j<n;++j){
+        const bool hit=occupied(i,j);
+        model.label_leaves.push_back({id,i,j,static_cast<std::uint8_t>(depth),std::uint8_t(hit?255:0),
+            hit?cell.evidence:(cell.evidence&~std::uint32_t(ObstacleProjection))});
+      }
+    }
   }
   constexpr I dx[4]={-1,1,0,0},dy[4]={0,0,-1,1};
   for(auto&c:model.cells)for(int k=0;k<4;++k){I x,y;
@@ -229,6 +281,8 @@ void labelGround(SurfaceModel& model,const unified_surface::EvidenceInput& input
   report["blocked_cause_inventory_consistent"]=true;
   report["raw_rows"]=Json::UInt64(raw_points);report["optional_obstacle_rows"]=Json::UInt64(extra_points);
   report["relative_height_tests"]=Json::UInt64(tests);report["terrain_return_exclusions"]=Json::UInt64(terrain_exclusions);
+  report["structured_near_path_assignments"]=Json::UInt64(retained);
+  report["low_cluster_assignments"]=Json::UInt64(low_assignments);
   report["executed_body_return_exclusions"]=Json::UInt64(body_exclusions);report["obstacle_return_assignments"]=Json::UInt64(assignments);
   report["obstacle_projection_radius_m"]=0.;report["obstacle_dilation_passes"]=0;
   report["obstacle_occupancy_cell_size_m"]=r;report["robot_radius_m"]=body_radius;
@@ -237,9 +291,14 @@ void labelGround(SurfaceModel& model,const unified_surface::EvidenceInput& input
   report["complete_footprint_support_evaluated"]=false;report["robot_collision_clearance_evaluated"]=false;
   report["complete_footprint_support_owner"]="planner";report["physical_navigation_accepted"]=false;
   report["label_role"]="Physical obstacle occupancy on built surface, NOT robot-centre configuration-space clearance";
-  report["projection_contract"]="An unchanged-band original obstacle return occupies its original XY ground column; no robot-radius dilation, no neighbouring-column painting and no new ground";
+  report["projection_contract"]="A classified original obstacle return occupies its original XY ground column; no robot-radius dilation, no neighbouring-column painting and no new ground";
   report["planner_obligation"]="Apply robot footprint and collision clearance during path validation. Free occupancy alone is not a robot-body passage certificate.";
-  report["boundary_refinement"]["saved_leaves"]=0;
+  report["boundary_refinement"]["saved_leaves"]=Json::UInt64(model.label_leaves.size());
+  report["boundary_refinement"]["enabled"]=refine_edges;
+  if(refine_edges){
+    report["boundary_refinement"]["depth"]=cfg.obstacle_edge_subdivision_depth;
+    report["boundary_refinement"]["margin_m"]=cfg.obstacle_edge_margin;
+  }
   report["boundary_refinement"]["complete_nonoverlapping_dyadic_cover"]=true;
   report["total_seconds"]=std::chrono::duration<double>(std::chrono::steady_clock::now()-began).count();
 }

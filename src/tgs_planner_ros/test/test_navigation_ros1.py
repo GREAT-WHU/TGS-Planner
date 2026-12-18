@@ -235,6 +235,13 @@ class Navigation(unittest.TestCase):
     def test_reset_during_scan_burst(self):
         self.check_invalidation('busy')
 
+    def test_off_map_start_rejected(self):
+        msg = PoseWithCovarianceStamped()
+        msg.pose.pose.orientation.w = 1.0
+        msg.pose.pose.position.x = 300.0
+        msg.pose.pose.position.z = 4.0
+        self.send('/initialpose', msg, 'error')
+
     def test_initial_pose_frame(self):
         start = PoseWithCovarianceStamped()
         start.pose.pose.position.x = START[0]

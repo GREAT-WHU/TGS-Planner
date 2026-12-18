@@ -141,6 +141,10 @@ target_link_libraries(tgs_build PRIVATE tgs_mapping tgs_inputs tgs_global tgs_co
 install(TARGETS tgs_build RUNTIME DESTINATION bin)
 
 if(BUILD_TESTING)
+  add_test(NAME bag_import COMMAND ${Python3_EXECUTABLE}
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_bag_import.py")
+  add_test(NAME mapping_guards COMMAND ${Python3_EXECUTABLE}
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_mapping_guards.py" "$<TARGET_FILE:tgs_build>")
   add_test(NAME current_cli COMMAND ${Python3_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cli.py" "$<TARGET_FILE:tgs_build>" "${PROJECT_VERSION}")
   add_test(NAME portable_native_contract COMMAND ${Python3_EXECUTABLE}

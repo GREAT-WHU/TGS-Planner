@@ -25,7 +25,7 @@ void saveModel(const std::filesystem::path& target,const SurfaceModel& model,con
  // Evidence columns are optional diagnostics for traceability and validation;
  // navigation/display consume the indexed surface, not millions of JSON WKTs.
  std::vector<std::array<std::int64_t,10>> cells;cells.reserve(model.cells.size());
- for(const auto& c:model.cells)cells.push_back({c.x,c.y,std::int64_t(c.sheet),c.cost,c.evidence,c.vertex[0],c.vertex[1],c.vertex[2],c.vertex[3],std::int64_t(c.confidence*1000000)});
+ for(const auto& c:model.cells)cells.push_back({c.x,c.y,std::int64_t(c.sheet),c.cost,c.evidence,std::int64_t(c.vertex[0]),std::int64_t(c.vertex[1]),std::int64_t(c.vertex[2]),std::int64_t(c.vertex[3]),std::int64_t(c.confidence*1000000)});
  npy(target/"map/evidence_cells.npy","<i8",{cells.size(),10},cells);
  std::vector<double> areas;areas.reserve(model.cells.size());for(const auto& c:model.cells)areas.push_back(c.support_area);npy(target/"map/cell_support_area.npy","<f8",{areas.size()},areas);
  std::vector<Point> reference_planes;reference_planes.reserve(model.cells.size());for(const auto& c:model.cells)reference_planes.push_back(c.reference_plane);npy(target/"map/cell_reference_planes.npy","<f8",{reference_planes.size(),3},reference_planes);
@@ -97,6 +97,11 @@ void saveModel(const std::filesystem::path& target,const SurfaceModel& model,con
      domain_copy.dtype!="<f8"||domain_copy.shape!=std::vector<size_t>({triangles.size(),3,2})||
      domain_copy.bytes.size()!=triangles.size()*sizeof(triangles[0])||std::memcmp(domain_copy.bytes.data(),triangles.data(),domain_copy.bytes.size()))
     throw std::runtime_error("Saved finite-domain sidecars differ from source data");
+ } else {
+  const std::vector<std::uint64_t> empty_owners;
+  const std::vector<DomainTriangle> empty_triangles;
+  npy(target/"map/domain_owners.npy","<u8",{0},empty_owners);
+  npy(target/"map/domain_triangles.npy","<f8",{0,3,2},empty_triangles);
  }
  if(!model.label_leaves.empty()){
   std::vector<std::array<std::uint64_t,7>> leaves;leaves.reserve(model.label_leaves.size());

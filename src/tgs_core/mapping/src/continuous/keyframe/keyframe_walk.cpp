@@ -1,3 +1,4 @@
+#include "tgs/stair_guard.hpp"
 #include "tgs/walk_surface.hpp"
 #include "spatial.hpp"
 #include "keyframe_authority.hpp"
@@ -39,8 +40,9 @@ Point offset(Point p, Point n, double scale) {
   return p;
 }
 #include "measured_trace.hpp"
+#include "dense_stairs.hpp"
 void ground(const Cloud& raw, const Cloud& normals, const Cloud& sensors, const Cloud& shared,
-            const WalkParameters& config, WalkSurface& result, const XYIndex& tree) {
+            const WalkParameters& config, WalkSurface& result, const XYIndex& tree, const Cloud* dense=nullptr) {
   Cloud path = sensors, gradients(path.size(), {NAN, NAN, 0});
   size_t observed = 0, outliers = 0;
   for (size_t i = 0; i < path.size(); ++i) {
@@ -97,9 +99,42 @@ void ground(const Cloud& raw, const Cloud& normals, const Cloud& sensors, const 
     path[i][2] = reference;
   }
   stabilizeMeasuredTrace(path,gradients,raw,normals,tree,result.ground_report);
+  constrainDenseStairs(path,gradients,sensors,raw,normals,tree,config,result.ground_report);
+  if (dense && config.dense_stair_filter && config.enable_stair_bridge) {
+    // Use both neighbouring dense estimates together, only at a break.
+    const auto fits=[&](const Point& a,const Point& b) {
+      return xy(a,b)<=config.maximum_source_step &&
+          std::abs(a[2]-b[2])<=config.maximum_source_height_step+config.maximum_source_grade*xy(a,b);
+    };
+    for (size_t k=2;k+1<path.size();++k) {
+      const auto& a=(*dense)[k-1];
+      const auto& b=(*dense)[k];
+      if (fits(path[k-1],path[k]) || xy(a,b)>config.dense_stair_max_step ||
+          std::abs(a[2]-path[k-1][2])>config.stair_max_shift ||
+          std::abs(b[2]-path[k][2])>config.stair_max_shift ||
+          std::abs(a[2]+config.sensor_height-sensors[k-1][2])>config.stair_witness_dz ||
+          std::abs(b[2]+config.sensor_height-sensors[k][2])>config.stair_witness_dz ||
+          !fits(path[k-2],a) || !fits(a,b) || !fits(b,path[k+1])) continue;
+      path[k-1]=a; path[k]=b;
+      gradients[k-1]=gradients[k]={NAN,NAN,0};
+      result.ground_report["dense_stair_restored_intervals"].append(Json::UInt64(k-1));
+    }
+  }
+  // A second spatial smoothing pass also runs when trajectory conditioning
+  // is off. Keep both raw endpoints and require explicit tread approval.
+  std::vector<bool> cut(sensors.size(), false);
+  if (config.enable_stair_bridge) {
+    for (size_t i = 1; i < sensors.size(); ++i) {
+      const double d = xy(sensors[i - 1], sensors[i]);
+      const double dz = std::abs(sensors[i][2] - sensors[i - 1][2]);
+      cut[i] = d > config.maximum_source_step ||
+               dz > config.maximum_source_height_step + config.maximum_source_grade * d;
+    }
+  }
   std::vector<size_t> kept{0};
   for (size_t i = 1; i < path.size(); ++i)
-    if (xy(path[i], path[kept.back()]) > .02 ||
+    if (cut[i] || (i + 1 < cut.size() && cut[i + 1]) ||
+        xy(path[i], path[kept.back()]) > .02 ||
         std::abs(path[i][2] - path[kept.back()][2]) > config.maximum_source_height_step)
       kept.push_back(i);
   if (kept.size() < 2) throw std::invalid_argument("Recorded walk has no horizontal extent");
@@ -110,10 +145,20 @@ void ground(const Cloud& raw, const Cloud& normals, const Cloud& sensors, const 
     result.ground_report["kept_pose_indices"].append(Json::UInt64(i));
     change = std::max(change, std::abs(path[i][2] - shared[i][2]));
   }
+  reviewStairIntervals(result, raw, normals, config, tree);
+  std::set<size_t> measured;
+  const auto& audit = result.ground_report;
+  if (audit.isMember("stair_bridged_intervals"))
+    for (const auto& interval : audit["stair_bridged_intervals"])
+      measured.insert(interval.asUInt64());
   for (size_t i = 1; i < result.path.size(); ++i) {
     const double distance = xy(result.path[i], result.path[i - 1]);
-    const double rise = std::abs(result.path[i][2] - result.path[i - 1][2]);
-    bool valid = distance > .02 && distance <= config.maximum_source_step &&
+    const double dz = result.path[i][2] - result.path[i - 1][2];
+    const double rise = std::abs(dz);
+    const bool unsupported = cut[kept[i]] && !measured.count(i - 1);
+    if (unsupported)
+      result.ground_report["unverified_source_jumps"].append(Json::UInt64(i - 1));
+    const bool valid = !unsupported && distance > .02 && distance <= config.maximum_source_step &&
                  rise <= config.maximum_source_height_step + config.maximum_source_grade * distance;
     result.valid_intervals.push_back(valid);
     if (!valid) result.ground_report["rejected_intervals"].append(Json::UInt64(i - 1));
@@ -179,7 +224,7 @@ std::array<double, 2> observedWidth(const Cloud& raw, const Cloud& normals, cons
 }  // namespace
 WalkSurface constructMeasuredWalk(const Cloud& raw, const Cloud& normals, const Cloud& obstacles,
                                   const Cloud& sensors, const Cloud& shared, bool trusted,
-                                  const WalkParameters& config) {
+                                  const WalkParameters& config, const Cloud& dense) {
   if (!trusted)
     throw std::invalid_argument("Recorded walk needs explicit actual-execution authority");
   config.validate();
@@ -191,7 +236,7 @@ WalkSurface constructMeasuredWalk(const Cloud& raw, const Cloud& normals, const 
       if (!finite(p)) throw std::invalid_argument("Nonfinite walk input");
   WalkSurface result;
   XYIndex tree(raw);
-  ground(raw, normals, sensors, shared, config, result, tree);
+  ground(raw, normals, sensors, shared, config, result, tree, &dense);
   double radius = std::max(config.minimum_width / 2 + config.padding,
                            config.minimum_width / 2 / std::cos(M_PI / config.cap_sides) + 1e-7);
   XYIndex stree(obstacles);
@@ -335,9 +380,9 @@ Result construct(const Cloud&raw,const Cloud&normals,const Cloud&obstacles,const
  XYIndex tree(raw);WalkSurface full;ground(raw,normals,sensors,shared,cfg,full,tree);
  const auto selected=select(full);Result result;result.authority=full.path;
  if(selected.size()==full.path.size()){result.geometry=constructRecordedWalk(raw,normals,obstacles,sensors,shared,true,cfg);result.geometry.ground_report["geometry_density_split_applied"]=false;return result;}
- Cloud geometric_sensors,geometric_shared;
- for(auto k:selected){const auto row=full.ground_report["kept_pose_indices"][Json::ArrayIndex(k)].asUInt64();geometric_sensors.push_back(sensors[row]);geometric_shared.push_back(shared[row]);}
- result.geometry=constructMeasuredWalk(raw,normals,obstacles,geometric_sensors,geometric_shared,true,cfg);
+ Cloud geometric_sensors,geometric_shared,dense;
+ for(auto k:selected){const auto row=full.ground_report["kept_pose_indices"][Json::ArrayIndex(k)].asUInt64();geometric_sensors.push_back(sensors[row]);geometric_shared.push_back(shared[row]);dense.push_back(full.path[k]);}
+ result.geometry=constructMeasuredWalk(raw,normals,obstacles,geometric_sensors,geometric_shared,true,cfg,dense);
  std::vector<size_t>key;for(const auto&k:result.geometry.ground_report["kept_pose_indices"])key.push_back(selected[k.asUInt64()]);
  auto&r=result.geometry.ground_report;r["geometry_density_split_applied"]=true;r["original_execution_poses"]=Json::UInt64(sensors.size());r["full_authority_poses"]=Json::UInt64(full.path.size());
  for(auto k:key){r["geometry_to_full_authority_index"].append(Json::UInt64(k));r["geometry_to_input_index"].append(full.ground_report["kept_pose_indices"][Json::ArrayIndex(k)]);}

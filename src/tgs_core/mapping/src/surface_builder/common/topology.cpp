@@ -15,7 +15,6 @@
 namespace unified_surface {namespace {
 using U=std::uint64_t;using I=std::int64_t;
 constexpr U missing=std::numeric_limits<U>::max();
-constexpr double smooth_limit=.09;
 struct XY{I x,y;bool operator==(const XY&a)const{return x==a.x&&y==a.y;}};
 U mix(U a){a^=a>>30;a*=0xbf58476d1ce4e5b9ULL;a^=a>>27;a*=0x94d049bb133111ebULL;return a^(a>>31);}
 struct Hash{std::size_t operator()(XY a)const{return mix(U(a.x))^(mix(U(a.y))+0x9e3779b97f4a7c15ULL);}};
@@ -91,6 +90,7 @@ void mergeExactCells(std::vector<SurfaceCell>&cells,TopologyStats&stats){
 
 static TopologyStats rebuildTopologyImpl(SurfaceModel&model,const std::vector<Point>*walk){
  const auto began=std::chrono::steady_clock::now();TopologyStats stats;stats.input_cells=model.cells.size();const auto&cfg=model.config;
+ const double smooth_limit=cfg.smooth_limit;
  if(!(std::isfinite(cfg.resolution)&&cfg.resolution>0&&std::isfinite(cfg.corner_spread)&&cfg.corner_spread>=0&&std::isfinite(cfg.max_step)&&cfg.max_step>0))throw std::invalid_argument("Invalid topology configuration");
  if(model.cells.size()>std::numeric_limits<U>::max()/4)throw std::overflow_error("Corner identity count is not representable");
  for(const auto&c:model.cells){if(c.x==std::numeric_limits<I>::max()||c.y==std::numeric_limits<I>::max())throw std::overflow_error("Grid corner coordinate is not representable");for(double z:c.z)if(!std::isfinite(z))throw std::invalid_argument("Nonfinite topology corner");if(!(std::isfinite(c.support_area)&&c.support_area>0))throw std::invalid_argument("Invalid finite source area for corner welding");if(c.cost!=0&&c.cost!=255)throw std::invalid_argument("Topology costs must be 0 or 255");}

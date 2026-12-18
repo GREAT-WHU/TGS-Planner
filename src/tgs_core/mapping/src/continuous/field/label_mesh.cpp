@@ -23,7 +23,8 @@ long double orientation(const Point& a,const Point& b,const Point& c){return ((l
 } // namespace
 
 TriangleMesh buildLabelledMesh(const SurfaceModel& model,MeshStats* stats){
-  if(model.label_leaves.empty()&&model.domains.empty())return buildMesh(model,stats);
+  if(model.label_leaves.empty() && model.config.allow_flat_quad_merge && model.domains.empty())
+    return buildMesh(model,stats);
   unsigned depth=0;
   for(const auto& leaf:model.label_leaves){
     if(leaf.cell>=model.cells.size()||leaf.depth>12||leaf.cost!=0&&leaf.cost!=255)throw std::invalid_argument("Invalid label leaf");
