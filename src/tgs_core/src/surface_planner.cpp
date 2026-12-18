@@ -67,9 +67,16 @@ struct FootprintPatch {
     std::map<std::pair<XYZ, XYZ>, std::vector<int>> edge_map;
     std::vector<std::vector<int>> tri_adj(n.faces.size());
 
+    int seed = -1;
+    std::size_t free_count = 0;
     for (int i = 0; i < static_cast<int>(n.faces.size()); ++i) {
       const auto& f = n.faces[i];
-      if (!f.free || std::abs(Cross2DLocal(f.a, f.b, f.c)) < 1e-16 * r * r) {
+      // Mixed cells (from obstacle-edge subdivision) contribute only their free triangles as
+      // fringe support; edges bordering a blocked triangle remain exterior in the free submesh.
+      if (!f.free) continue;
+      if (seed < 0) seed = i;
+      ++free_count;
+      if (std::abs(Cross2DLocal(f.a, f.b, f.c)) < 1e-16 * r * r) {
         return false;
       }
       const std::array<Eigen::Vector3d, 3> verts = {f.a, f.b, f.c};
@@ -111,10 +118,11 @@ struct FootprintPatch {
       }
     }
 
-    // Require a single connected patch (reject disconnected islands inside one cell).
-    std::vector<int> stack = {0};
+    // Require a single connected free patch (reject disconnected islands inside one cell).
+    if (seed < 0) return false;
+    std::vector<int> stack = {seed};
     std::vector<std::uint8_t> seen(tri_adj.size(), 0);
-    seen[0] = 1;
+    seen[seed] = 1;
     for (std::size_t i = 0; i < stack.size(); ++i) {
       for (int nxt : tri_adj[stack[i]]) {
         if (!seen[nxt]) {
@@ -123,7 +131,7 @@ struct FootprintPatch {
         }
       }
     }
-    return stack.size() == n.faces.size() && !interior.empty();
+    return stack.size() == free_count && !interior.empty();
   }
 
   // Exact lower bound on distance from p to the exterior of this partial patch.
@@ -132,6 +140,7 @@ struct FootprintPatch {
                             std::clamp(p.y(), n.gy * r, (n.gy + 1) * r), 0.0);
     bool inside = false;
     for (const Tri& f : n.faces) {
+      if (!f.free) continue;
       const double area = Cross2DLocal(f.a, f.b, f.c);
       const double u = Cross2DLocal(q, f.b, f.c) / area;
       const double v = Cross2DLocal(q, f.c, f.a) / area;
@@ -203,6 +212,8 @@ struct SurfacePlanner::Impl {
   std::unordered_map<std::uint64_t, std::vector<StepRiserEdge>> step_risers;
 
   mutable std::mutex plan_mutex;
+  bool hit_timeout = false;
+  bool hit_expansion_limit = false;
   std::vector<std::uint64_t> marks;
   std::uint64_t visit = 0;
   std::vector<int> bfs_queue;
@@ -216,6 +227,11 @@ struct SurfacePlanner::Impl {
   double dist_cap = 0.0;
   PlanningPolicy cached_policy{-1.0, -1.0, -1.0, -1.0};
   std::unordered_map<std::uint64_t, double> checked_edges;
+  struct ReachBox {
+    int xmin = 0, xmax = 0, ymin = 0, ymax = 0;
+    bool ready = false;
+  };
+  std::vector<ReachBox> reach_boxes;
   std::vector<std::vector<SampleNode>> portal_samples;
   std::vector<bool> portal_sampled;
 
@@ -230,6 +246,7 @@ struct SurfacePlanner::Impl {
     geo_stamp.assign(nc, 0);
     cell_head.assign(nc, -1);
     expanded_stamp.assign(nc, 0);
+    reach_boxes.assign(nc, {});
 
     for (std::size_t i = 0; i < nc; ++i) {
       auto& n = cells[i];
@@ -476,10 +493,77 @@ struct SurfacePlanner::Impl {
     return n.boundary_dist;
   }
 
+  // Fast exact full-cell interior box certificate: caches axis-aligned contiguous full-cell
+  // extent around id so SweptSupported can accept clearly interior segments in O(1) without BFS.
+  bool InsideFullGridBox(int id, const Eigen::Vector3d& p, double margin) {
+    if (id < 0 || !cells[id].full) return false;
+    auto& box = reach_boxes[id];
+    const int kMaxSpan = static_cast<int>(std::ceil(dist_cap / r)) + 1;
+    if (!box.ready) {
+      const int gx0 = cells[id].gx;
+      const int gy0 = cells[id].gy;
+      const int kSpan = std::min(kMaxSpan, 16);
+      auto step_dir = [&](int cid, int dx, int dy) -> int {
+        for (int nxt : cells[cid].edges) {
+          if (cells[nxt].full && cells[nxt].gx == cells[cid].gx + dx &&
+              cells[nxt].gy == cells[cid].gy + dy)
+            return nxt;
+        }
+        return -1;
+      };
+      // Expand symmetric square rings around (gx0, gy0) checking every cell & 4-neighbor link.
+      int best_rad = 0;
+      std::vector<int> grid((2 * kSpan + 1) * (2 * kSpan + 1), -1);
+      auto at = [&](int dx, int dy) -> int& {
+        return grid[(dx + kSpan) * (2 * kSpan + 1) + (dy + kSpan)];
+      };
+      at(0, 0) = id;
+      for (int rad = 1; rad <= kSpan; ++rad) {
+        bool ok = true;
+        for (int dx = -rad; dx <= rad && ok; ++dx) {
+          for (int dy = -rad; dy <= rad && ok; ++dy) {
+            if (std::max(std::abs(dx), std::abs(dy)) != rad) continue;
+            int found = -1;
+            const int px = dx > 0 ? dx - 1 : (dx < 0 ? dx + 1 : dx);
+            const int py = dy > 0 ? dy - 1 : (dy < 0 ? dy + 1 : dy);
+            if (px != dx && at(px, dy) >= 0) found = step_dir(at(px, dy), dx - px, 0);
+            if (found < 0 && py != dy && at(dx, py) >= 0) found = step_dir(at(dx, py), 0, dy - py);
+            if (found < 0) { ok = false; break; }
+            at(dx, dy) = found;
+          }
+        }
+        // Verify all internal links on the new perimeter so BFS would reach every cell in the square.
+        if (ok) {
+          for (int dx = -rad; dx <= rad && ok; ++dx) {
+            for (int dy = -rad; dy <= rad && ok; ++dy) {
+              if (std::max(std::abs(dx), std::abs(dy)) != rad) continue;
+              const int cur = at(dx, dy);
+              if (dx > -rad && !Linked(cur, at(dx - 1, dy))) ok = false;
+              if (dx < rad && !Linked(cur, at(dx + 1, dy))) ok = false;
+              if (dy > -rad && !Linked(cur, at(dx, dy - 1))) ok = false;
+              if (dy < rad && !Linked(cur, at(dx, dy + 1))) ok = false;
+            }
+          }
+        }
+        if (!ok) break;
+        best_rad = rad;
+      }
+      box.xmin = gx0 - best_rad;
+      box.xmax = gx0 + best_rad + 1;
+      box.ymin = gy0 - best_rad;
+      box.ymax = gy0 + best_rad + 1;
+      box.ready = true;
+    }
+    const double req = margin - kEps;
+    return p.x() - box.xmin * r >= req && box.xmax * r - p.x() >= req &&
+           p.y() - box.ymin * r >= req && box.ymax * r - p.y() >= req;
+  }
+
   bool SweptSupported(int id, const Eigen::Vector3d& a, const Eigen::Vector3d& b,
                       double radius, int depth) {
     const double half = 0.5 * std::hypot(b.x() - a.x(), b.y() - a.y());
     const Eigen::Vector3d mid = 0.5 * (a + b);
+    if (InsideFullGridBox(id, mid, radius + half)) return true;
     const double d = DistanceToExterior(id, mid, radius + half, marks, visit, bfs_queue, coverage_buf);
     if (d + kEps >= radius + half) return true;
     if (depth == 0 || d + kEps < radius) return false;
@@ -614,6 +698,7 @@ struct SurfacePlanner::Impl {
     if (dist_cap != needed) {
       dist_cap = needed;
       for (auto& c : cells) c.boundary_dist = -1.0;
+      for (auto& rb : reach_boxes) rb.ready = false;
     }
   }
 
@@ -784,6 +869,7 @@ struct SurfacePlanner::Impl {
     int geo_limit_int = 0;
     if (!BuildReverseGeodesic(s.cell_id, t.cell_id, std::max(0.0, w.robot_radius - slack),
                               geo_limit_int)) {
+      if (!refine && w.robot_radius > 0.0) return PlanInternal(a, b, w, true);
       return {};
     }
 
@@ -871,8 +957,13 @@ struct SurfacePlanner::Impl {
       if (closed[u]) continue;
       closed[u] = true;
       if (u == 1) break;
-      if (++expansions > w.max_expansions ||
-          ((expansions & 255) == 0 && std::chrono::steady_clock::now() > deadline)) {
+      if (++expansions > w.max_expansions) {
+        hit_expansion_limit = true;
+        cleanup_heads();
+        return {};
+      }
+      if ((expansions & 255) == 0 && std::chrono::steady_clock::now() > deadline) {
+        hit_timeout = true;
         cleanup_heads();
         return {};
       }
@@ -1149,6 +1240,90 @@ EndpointPlacement SurfacePlanner::CheckEndpoint(const Eigen::Vector3d& p,
   return impl_->CheckEndpointLocked(p, policy);
 }
 
+GoalResolution SurfacePlanner::ResolveGoal(const Eigen::Vector3d& query, double max_snap_z,
+                                           const PlanningPolicy& policy,
+                                           bool is_2d, double hint_z) {
+  std::lock_guard<std::mutex> lock(impl_->plan_mutex);
+  GoalResolution out;
+  if (!std::isfinite(query.x()) || !std::isfinite(query.y()) ||
+      (!is_2d && !std::isfinite(query.z())) || !std::isfinite(max_snap_z) || max_snap_z < 0.0) {
+    out.status = "invalid_endpoint";
+    return out;
+  }
+  impl_->Configure(policy);
+  const double gx = query.x() / impl_->r;
+  const double gy = query.y() / impl_->r;
+  if (!(std::abs(gx) < 1e9 && std::abs(gy) < 1e9)) {
+    out.status = "invalid_endpoint";
+    return out;
+  }
+  const double ref_z = is_2d ? hint_z : query.z();
+  struct Cand {
+    SurfaceHit hit;
+    double dz = 0.0;
+  };
+  std::vector<Cand> cands;
+  const Eigen::Vector3d probe(query.x(), query.y(), ref_z);
+  for (int ix = static_cast<int>(std::floor(gx - kEps));
+       ix <= static_cast<int>(std::floor(gx + kEps)); ++ix) {
+    for (int iy = static_cast<int>(std::floor(gy - kEps));
+         iy <= static_cast<int>(std::floor(gy + kEps)); ++iy) {
+      const auto it = impl_->columns.find(ColKey(ix, iy));
+      if (it == impl_->columns.end()) continue;
+      for (int id : it->second) {
+        const auto h = EvalCellHeight(impl_->cells[id], id, probe);
+        if (h.cell_id < 0) continue;
+        const double dz = std::abs(h.z - ref_z);
+        if (!is_2d && dz > max_snap_z + kEps) continue;
+        cands.push_back({h, dz});
+      }
+    }
+  }
+  if (cands.empty()) {
+    out.status = "no_free_surface";
+    return out;
+  }
+  std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) {
+    if (std::abs(a.dz - b.dz) > kEps) return a.dz < b.dz;
+    return !a.hit.traversable && b.hit.traversable;
+  });
+  // If the nearest surface at this XY is explicitly blocked, never jump past it onto another floor.
+  if (!cands.front().hit.traversable && (is_2d || cands.front().dz <= std::min(max_snap_z, policy.height_tolerance) + kEps)) {
+    out.status = "blocked_surface";
+    out.cell_id = cands.front().hit.cell_id;
+    out.resolved = Eigen::Vector3d(query.x(), query.y(), cands.front().hit.z);
+    out.dz = cands.front().hit.z - ref_z;
+    return out;
+  }
+  std::string best_fail = "no_free_surface";
+  for (const auto& c : cands) {
+    if (!c.hit.traversable) {
+      if (best_fail == "no_free_surface") best_fail = "blocked_surface";
+      continue;
+    }
+    const Eigen::Vector3d snapped(query.x(), query.y(), c.hit.z);
+    const auto ep = impl_->CheckEndpointLocked(snapped, policy);
+    if (ep.ok) {
+      out.ok = true;
+      out.status = "ok";
+      out.resolved = Eigen::Vector3d(query.x(), query.y(), ep.z);
+      out.cell_id = ep.cell_id;
+      out.dz = ep.z - ref_z;
+      out.clearance = ep.clearance;
+      return out;
+    }
+    best_fail = ep.status;
+    out.cell_id = ep.cell_id;
+    out.clearance = ep.clearance;
+    out.resolved = snapped;
+    out.dz = c.hit.z - ref_z;
+    // Do not skip a close non-compliant layer to jump to a far-away floor.
+    break;
+  }
+  out.status = best_fail;
+  return out;
+}
+
 bool SurfacePlanner::SuggestContact(const Eigen::Vector3d& query, double max_xy, double max_z,
                                     const PlanningPolicy& policy, Eigen::Vector3d& suggested) {
   std::lock_guard<std::mutex> lock(impl_->plan_mutex);
@@ -1186,6 +1361,8 @@ PlanDiagnosis SurfacePlanner::Diagnose(const Eigen::Vector3d& start, const Eigen
   std::lock_guard<std::mutex> lock(impl_->plan_mutex);
   const auto t0 = std::chrono::steady_clock::now();
   PlanDiagnosis diag;
+  impl_->hit_timeout = false;
+  impl_->hit_expansion_limit = false;
   diag.start = impl_->CheckEndpointLocked(start, policy);
   diag.goal = impl_->CheckEndpointLocked(goal, policy);
   if (!diag.start.ok) {
@@ -1198,12 +1375,18 @@ PlanDiagnosis SurfacePlanner::Diagnose(const Eigen::Vector3d& start, const Eigen
       diag.ok = true;
       diag.point_path_exists = true;
       diag.status = "ok";
+    } else if (impl_->hit_timeout) {
+      diag.status = "search_timeout";
+    } else if (impl_->hit_expansion_limit) {
+      diag.status = "search_expansion_limit";
     } else {
       PlanningPolicy pt_pol = policy;
       pt_pol.robot_radius = 0.0;
       const auto pt_route = impl_->PlanInternal(start, goal, pt_pol, false);
       diag.point_path_exists = pt_route.size() >= 2;
-      diag.status = diag.point_path_exists ? "footprint_search_failed" : "point_search_failed";
+      if (impl_->hit_timeout) diag.status = "search_timeout";
+      else if (impl_->hit_expansion_limit) diag.status = "search_expansion_limit";
+      else diag.status = diag.point_path_exists ? "footprint_search_failed" : "point_search_failed";
     }
   }
   diag.plan_ms = std::chrono::duration<double, std::milli>(

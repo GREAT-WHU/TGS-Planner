@@ -257,6 +257,13 @@ class Navigation(unittest.TestCase):
     def test_unreachable_goal(self):
         self.check_invalidation(lambda: self.goal((300.0, 300.0, 1.6), state='no_path'))
 
+    def test_off_map_start_rejected(self):
+        msg = PoseWithCovarianceStamped()
+        msg.pose.pose.orientation.w = 1.0
+        msg.pose.pose.position.x = 300.0
+        msg.pose.pose.position.z = 4.0
+        self.send('/initialpose', msg, 'error')
+
     def test_initial_pose_frame_and_2d_goal(self):
         msg = PoseWithCovarianceStamped()
         msg.pose.pose.orientation.w = 1.0

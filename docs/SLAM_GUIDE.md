@@ -6,7 +6,7 @@ TGS-Planner is **SLAM-agnostic**: any LiDAR or LiDAR-inertial SLAM system that o
 
 ## 1. One-Command Bag Import (`python3 -m tgs_py from-bag`)
 
-`tgs_py` natively reads **ROS 1 `.bag`** and **ROS 2 `rosbag2` (`.db3` / `.mcap`)** recordings with built-in presets for **11 SLAM front-ends**, world-frame axis conversion (`--frame-rotation`), sensor-to-body extrinsics (`--extrinsic tx ty tz qx qy qz qw`), nearest or SLERP timestamp synchronization (`--interpolate`), per-frame voxel thinning, density-mode `--sensor-height auto` calibration (supporting ASCII, binary, and LZF `binary_compressed` PCDs), automatic `tgs_build` surface construction, and quality auditing.
+`tgs_py` natively reads **ROS 1 `.bag`** and **ROS 2 `rosbag2` (`.db3` / `.mcap`)** recordings with built-in presets for common SLAM front-ends, world-frame axis conversion (`--frame-rotation`), sensor-to-body extrinsics (`--extrinsic tx ty tz qx qy qz qw`), nearest or SLERP timestamp synchronization (`--interpolate`), batched world-frame voxel thinning, density-mode `--sensor-height auto` calibration (supporting ASCII, binary, and LZF `binary_compressed` PCDs), automatic `tgs_build` surface construction, and quality auditing.
 
 ### Supported SLAM Presets
 
@@ -23,6 +23,7 @@ TGS-Planner is **SLAM-agnostic**: any LiDAR or LiDAR-inertial SLAM system that o
 | `rtabmap` | `/rtabmap/odom_filtered_input_scan` | `/odom` | `sensor` | `none` | RTAB-Map `icp_odometry` / RGB-D sensor scans |
 | `hdl` | `/velodyne_points` | `/odom` | `sensor` | `none` | HDL-Graph-SLAM / `hdl_localization` raw scans + `/odom` |
 | `livox` | `/livox/lidar` | `/odom` | `sensor` | `none` | Livox Mid-360S `CustomMsg` (with tag confidence filter) |
+| `navigation_lio` | `/navigation_lio/deskewed` | `/navigation_lio/odom` | `sensor` | `none` | Deskewed body scans and matching odometry. See the [height-window example](ENGINEERING.md). |
 | `generic` | `/points` *(override `--cloud`)* | `/odom` *(override `--odom`)* | `sensor` | `none` | Any custom `PointCloud2` + `Odometry` |
 
 ### Examples

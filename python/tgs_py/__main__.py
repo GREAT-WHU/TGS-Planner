@@ -1,4 +1,4 @@
-"""Unified CLI for TGS-Planner: build, pack, inspect, audit, diagnose, plan, verify, from-bag."""
+"""Unified CLI for TGS-Planner: build, pack, inspect, audit, diagnose, plan, verify, from-bag, view."""
 
 import argparse
 import json
@@ -13,6 +13,7 @@ import numpy as np
 
 from .core import PlanningPolicy, TgsPlanner, pack_v4_dir
 from .slam_import import FRAME_ROTATIONS, SLAM_PRESETS, export_from_bag, read_pcd_xyz
+from .viewer import serve_viewer
 
 
 def _find_tgs_build() -> Path:
@@ -102,21 +103,45 @@ def _run_build(args) -> dict:
     work_dir = Path(args.keep_build) if args.keep_build else (Path(tmp_ctx.name) / "v4_out")
     work_dir.parent.mkdir(parents=True, exist_ok=True)
     sh_raw = str(args.sensor_height).strip().lower()
-    sensor_height = _estimate_sensor_height(str(args.pcd), str(args.trajectory)) if sh_raw == "auto" else float(sh_raw)
+    if sh_raw == "auto":
+        sensor_height = _estimate_sensor_height(str(args.pcd), str(args.trajectory))
+    elif sh_raw == "config":
+        sensor_height = None
+    else:
+        sensor_height = float(sh_raw)
     try:
         cmd = [
             str(bin_path),
             "--pcd", str(args.pcd),
             "--trajectory", str(args.trajectory),
-            "--sensor-height-m", str(sensor_height),
-            "--resolution", str(args.resolution),
-            "--threads", str(args.threads),
             "--output", str(work_dir),
         ]
+        cfg_arg = str(getattr(args, "config", "") or "").strip()
+        if not cfg_arg:
+            default_cfg = Path(__file__).resolve().parents[2] / "config" / "tgs_mapping.yaml"
+            if default_cfg.is_file():
+                cfg_arg = str(default_cfg)
+        if cfg_arg and cfg_arg.lower() != "none":
+            cmd += ["--config", cfg_arg]
+        if sensor_height is not None:
+            cmd += ["--sensor-height-m", str(sensor_height)]
+        if getattr(args, "resolution", None) is not None:
+            cmd += ["--resolution", str(args.resolution)]
+        if getattr(args, "threads", None) is not None:
+            cmd += ["--threads", str(args.threads)]
+        if getattr(args, "max_step_m", None) is not None:
+            cmd += ["--max-step-m", str(args.max_step_m)]
+        if getattr(args, "refine_obstacle_edges", None) is not None:
+            cmd += ["--refine-obstacle-edges", "1" if args.refine_obstacle_edges else "0"]
+        if getattr(args, "max_gap_span", None) is not None:
+            cmd += ["--max-gap-span", str(args.max_gap_span)]
         if args.obstacles:
             cmd += ["--obstacles", str(args.obstacles)]
         if args.ground:
             cmd += ["--ground", str(args.ground)]
+        if getattr(args, "revisit_cloud", ""):
+            cmd += ["--revisit-cloud", str(args.revisit_cloud),
+                    "--revisit-trajectory", str(args.revisit_trajectory)]
         proc = subprocess.run(cmd, stdout=sys.stderr, stderr=sys.stderr)
         if proc.returncode != 0:
             raise RuntimeError(f"tgs_build exited with code {proc.returncode}")
@@ -210,11 +235,18 @@ def main(argv=None) -> int:
     p_b = sub.add_parser("build", help="Build .tgs surface map from PCD + trajectory")
     p_b.add_argument("--pcd", required=True)
     p_b.add_argument("--trajectory", required=True)
-    p_b.add_argument("--sensor-height", default="auto", help="Sensor height above ground in meters, or 'auto'")
+    p_b.add_argument("--config", default="", help="Optional YAML/JSON mapping config file")
+    p_b.add_argument("--sensor-height", default="auto", help="Sensor height above ground in meters, 'auto', or 'config'")
     p_b.add_argument("--out", required=True)
     p_b.add_argument("--obstacles", default="")
     p_b.add_argument("--ground", default="")
-    p_b.add_argument("--resolution", type=float, default=0.10)
+    p_b.add_argument("--revisit-cloud", default="")
+    p_b.add_argument("--revisit-trajectory", default="")
+    p_b.add_argument("--resolution", type=float, default=None)
+    p_b.add_argument("--max-step-m", type=float, default=None)
+    p_b.add_argument("--max-gap-span", type=float, default=None)
+    p_b.add_argument("--refine-obstacle-edges", dest="refine_obstacle_edges", action="store_true", default=None)
+    p_b.add_argument("--no-refine-obstacle-edges", dest="refine_obstacle_edges", action="store_false")
     p_b.add_argument("--frame", default="map")
     p_b.add_argument("--threads", type=int, default=4)
     p_b.add_argument("--keep-build", default="")
@@ -276,8 +308,33 @@ def main(argv=None) -> int:
     p_fb.add_argument("--voxel", type=float, default=0.045)
     p_fb.add_argument("--sensor-height", default=None,
                       help="Build .tgs with sensor height in meters or 'auto' (omit to export PCD+trajectory only)")
-    p_fb.add_argument("--resolution", type=float, default=0.10)
+    p_fb.add_argument("--config", default="", help="Optional YAML/JSON mapping config file")
+    p_fb.add_argument("--support-view-height", type=float, default=0.0,
+                      help="Support-only ceiling above sensor Z, in metres (0 disables)")
+    p_fb.add_argument("--support-view-depth", type=float, default=0.0,
+                      help="Optional support-only depth below sensor Z (0 keeps downhill returns)")
+    p_fb.add_argument("--support-view-radius", type=float, default=0.0,
+                      help="Optional max horizontal radius [m] for support cloud (rejects distant stair undersides)")
+    p_fb.add_argument("--support-view-close-uphill", type=float, default=0.0,
+                      help="Optional higher Z ceiling [m] within 1.6 m ahead to preserve uphill stair treads")
+    p_fb.add_argument("--obstacle-view-height", type=float, default=0.0,
+                      help="Optional ceiling cut above sensor Z [m] for obstacle cloud (0 keeps all)")
+    p_fb.add_argument("--min-range", type=float, default=0.0, help="Minimum sensor range in metres")
+    p_fb.add_argument("--max-range", type=float, default=0.0, help="Maximum sensor range in metres (0 disables)")
+    p_fb.add_argument("--chunk-frames", type=int, default=160, help="Clouds per world-frame voxel batch")
+    p_fb.add_argument("--resolution", type=float, default=None)
+    p_fb.add_argument("--max-step-m", type=float, default=None)
+    p_fb.add_argument("--refine-obstacle-edges", dest="refine_obstacle_edges", action="store_true", default=None)
+    p_fb.add_argument("--no-refine-obstacle-edges", dest="refine_obstacle_edges", action="store_false")
     p_fb.add_argument("--threads", type=int, default=4)
+
+    p_vw = sub.add_parser("view", help="Open standalone WebGL2 .tgs surface map viewer in browser")
+    p_vw.add_argument("map", nargs="?", default=None, help="Optional .tgs map file to auto-load")
+    p_vw.add_argument("--trajectory", default=None, help="Optional .txt/.tum trajectory overlay")
+    p_vw.add_argument("--route", default=None, help="Optional route .json overlay")
+    p_vw.add_argument("--host", default="127.0.0.1")
+    p_vw.add_argument("--port", type=int, default=8765)
+    p_vw.add_argument("--no-browser", action="store_true", help="Do not automatically open browser")
 
     args = ap.parse_args(argv)
 
@@ -408,16 +465,29 @@ def main(argv=None) -> int:
             stride=args.stride,
             limit=args.limit,
             voxel=args.voxel,
+            support_view_height=args.support_view_height,
+            support_view_depth=args.support_view_depth,
+            support_view_radius=args.support_view_radius,
+            support_view_close_uphill=args.support_view_close_uphill,
+            obstacle_view_height=args.obstacle_view_height,
+            min_range=args.min_range, max_range=args.max_range, chunk_frames=args.chunk_frames,
         )
         if args.sensor_height is not None:
+            use_sup = bool(meta.get("support_pcd"))
             b_args = argparse.Namespace(
-                pcd=meta["pcd"],
+                pcd=meta["support_pcd"] if use_sup else meta["pcd"],
                 trajectory=meta["trajectory"],
+                config=args.config,
                 sensor_height=args.sensor_height,
                 out=str(Path(args.out) / "site.tgs"),
-                obstacles="",
+                obstacles=meta["pcd"] if use_sup else "",
                 ground="",
+                revisit_cloud="",
+                revisit_trajectory="",
                 resolution=args.resolution,
+                max_step_m=args.max_step_m,
+                max_gap_span=None,
+                refine_obstacle_edges=args.refine_obstacle_edges,
                 frame="map",
                 threads=args.threads,
                 keep_build="",
@@ -426,7 +496,7 @@ def main(argv=None) -> int:
             a_args = argparse.Namespace(
                 map=str(Path(args.out) / "site.tgs"),
                 trajectory=meta["trajectory"],
-                sensor_height=meta["surface"]["sensor_height_m"],
+                sensor_height=meta["surface"]["sensor_height_m"] if meta["surface"]["sensor_height_m"] is not None else "auto",
                 radius=0.30,
                 tolerance=0.16,
                 check_route=True,
@@ -435,6 +505,16 @@ def main(argv=None) -> int:
             (Path(args.out) / "quality.json").write_text(json.dumps(meta["quality"], indent=2), encoding="utf-8")
         print(json.dumps(meta, indent=2))
         return 0
+
+    if args.cmd == "view":
+        return serve_viewer(
+            args.map,
+            trajectory_path=args.trajectory,
+            route_path=args.route,
+            host=args.host,
+            port=args.port,
+            open_browser=not args.no_browser,
+        )
 
     return 1
 

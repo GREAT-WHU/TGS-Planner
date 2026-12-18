@@ -15,6 +15,7 @@
 #include <sensor_msgs/msg/point_cloud2.hpp>
 #include <sensor_msgs/point_cloud2_iterator.hpp>
 #include <std_msgs/msg/string.hpp>
+#include <std_srvs/srv/trigger.hpp>
 #include <tf2/LinearMath/Transform.h>
 #include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
 #include <tf2_ros/buffer.h>
@@ -40,24 +41,57 @@ class TgsOnlineFusionRos2Node : public rclcpp::Node {
     cloud_is_registered_ = declare_parameter<bool>("cloud_is_registered", false);
 
     cfg_.base_height = declare_parameter<double>("base_height", 0.48);
+    cfg_.route_densify_step = declare_parameter<double>("route_densify_step", 0.10);
+    cfg_.route_window_half = declare_parameter<double>("route_window_half", 5.5);
+    cfg_.roi_radius = declare_parameter<double>("roi_radius", 4.5);
+    cfg_.roi_half_z = declare_parameter<double>("roi_half_z", 2.0);
+    cfg_.corridor_lateral = declare_parameter<double>("corridor_lateral", 2.5);
+    cfg_.flat_corridor_lateral = declare_parameter<double>("flat_corridor_lateral", 4.5);
     cfg_.tau_p = declare_parameter<double>("tau_p", 0.16);
     cfg_.tau_obs = declare_parameter<double>("tau_obs", 0.05);
     cfg_.low_obs_max_height = declare_parameter<double>("low_obstacle_max_height", 0.30);
+    cfg_.flat_span_thresh = declare_parameter<double>("flat_span_thresh", 0.07);
+    cfg_.svd_lateral_limit = declare_parameter<double>("svd_lateral_limit", 1.25);
+    cfg_.r_ray = declare_parameter<double>("r_ray", 0.08);
+    cfg_.ray_lip_radius = declare_parameter<double>("ray_lip_radius", 0.20);
     cfg_.ray_min_rays_per_cell = declare_parameter<int>("ray_min_rays_per_cell", 2);
     cfg_.ray_min_confirm_frames = declare_parameter<int>("ray_min_confirm_frames", 3);
+    cfg_.ray_vote_window_sec = declare_parameter<double>("ray_vote_window_sec", 0.45);
+    cfg_.ray_vote_gap_sec = declare_parameter<double>("ray_vote_gap_sec", 0.25);
+    cfg_.enable_ray_drops = declare_parameter<bool>("enable_ray_drops", true);
     cfg_.riser_history_frames = declare_parameter<int>("riser_history_frames", 2);
+    cfg_.riser_history_max_age = declare_parameter<double>("riser_history_max_age", 0.25);
     cfg_.enable_landing_handoff = declare_parameter<bool>("enable_landing_handoff", true);
+    cfg_.landing_min_sectors = declare_parameter<int>("landing_min_sectors", 8);
+    cfg_.landing_min_confirm_frames = declare_parameter<int>("landing_min_confirm_frames", 2);
+    cfg_.landing_max_residual = declare_parameter<double>("landing_max_residual", 0.045);
     cfg_.enable_interior_bridge = declare_parameter<bool>("enable_interior_bridge", true);
     cfg_.enable_step_link_risers = declare_parameter<bool>("enable_step_link_risers", true);
     cfg_.enable_offroute_sheet_fallback = declare_parameter<bool>("enable_offroute_sheet_fallback", true);
     cfg_.enable_speckle_filter = declare_parameter<bool>("enable_speckle_filter", true);
 
+    cfg_.align.cell_size = declare_parameter<double>("align_cell_size", 0.15);
+    cfg_.align.local_radius = declare_parameter<double>("align_local_radius", 4.5);
+    cfg_.align.lateral_limit = declare_parameter<double>("align_lateral_limit", 2.5);
+    cfg_.align.prior_query_tolerance = declare_parameter<double>("align_prior_query_tolerance", 0.20);
+    cfg_.align.max_candidate_residual = declare_parameter<double>("align_max_candidate_residual", 0.35);
+    cfg_.align.max_cell_residual_spread = declare_parameter<double>("align_max_cell_residual_spread", 0.045);
+    cfg_.align.max_cell_prior_spread = declare_parameter<double>("align_max_cell_prior_spread", 0.045);
+    cfg_.align.inlier_threshold = declare_parameter<double>("align_inlier_threshold", 0.022);
+    cfg_.align.max_abs_bz = declare_parameter<double>("align_max_abs_bz", 0.14);
+    cfg_.align.max_tilt_deg = declare_parameter<double>("align_max_tilt_deg", 4.0);
+    cfg_.align.min_inliers_3dof = declare_parameter<int>("align_min_inliers_3dof", 35);
+    cfg_.align.min_inlier_ratio_3dof = declare_parameter<double>("align_min_inlier_ratio_3dof", 0.45);
+    cfg_.align.min_cov_eig_3dof = declare_parameter<double>("align_min_cov_eig_3dof", 0.08);
+    cfg_.align.max_mad_3dof = declare_parameter<double>("align_max_mad_3dof", 0.018);
+    cfg_.align.min_inliers_1dof = declare_parameter<int>("align_min_inliers_1dof", 20);
+    cfg_.align.ema_alpha = declare_parameter<double>("align_ema_alpha", 0.60);
+    cfg_.align.deadband_bz = declare_parameter<double>("align_deadband_bz", 0.006);
+    cfg_.align.deadband_grad = declare_parameter<double>("align_deadband_grad", 0.0025);
+    cfg_.align.n_triplets = declare_parameter<int>("align_n_triplets", 72);
+
     if (!map_file_.empty()) {
-      auto surf = tgs_core::Surface::Load(map_file_, map_frame_);
-      planner_ = std::make_unique<tgs_core::SurfacePlanner>(std::move(surf));
-      fusion_ = std::make_unique<tgs_core::OnlineFusionEngine>(*planner_, cfg_);
-      RCLCPP_INFO(get_logger(), "TGS ROS2 online fusion loaded '%s' (%zu cells)",
-                  map_file_.c_str(), planner_->surface().cells.size());
+      LoadSurface(map_file_);
     }
 
     auto sensor_qos = rclcpp::SensorDataQoS();
@@ -77,15 +111,42 @@ class TgsOnlineFusionRos2Node : public rclcpp::Node {
     cloud_sub_ = create_subscription<sensor_msgs::msg::PointCloud2>(
         cloud_topic_, sensor_qos,
         [this](sensor_msgs::msg::PointCloud2::ConstSharedPtr m) { CloudCallback(m); });
+    reload_srv_ = create_service<std_srvs::srv::Trigger>(
+        "~/reload_map",
+        [this](const std::shared_ptr<std_srvs::srv::Trigger::Request>,
+               std::shared_ptr<std_srvs::srv::Trigger::Response> res) {
+          map_file_ = get_parameter("surface_map_file").as_string();
+          const bool ok = !map_file_.empty() && LoadSurface(map_file_);
+          res->success = ok;
+          res->message = ok ? ("Reloaded fusion surface: " + map_file_) : "Failed to reload surface";
+        });
   }
 
  private:
+  bool LoadSurface(const std::string& path) {
+    try {
+      auto surf = tgs_core::Surface::Load(path, map_frame_);
+      auto pl = std::make_unique<tgs_core::SurfacePlanner>(std::move(surf));
+      auto eng = std::make_unique<tgs_core::OnlineFusionEngine>(*pl, cfg_);
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (!active_route_.empty()) eng->SetRoute(active_route_);
+      fusion_ = std::move(eng);
+      planner_ = std::move(pl);
+      RCLCPP_INFO(get_logger(), "TGS ROS2 online fusion loaded '%s' (%zu cells)",
+                  path.c_str(), planner_->surface().cells.size());
+      return true;
+    } catch (const std::exception& e) {
+      RCLCPP_ERROR(get_logger(), "Failed to load surface '%s': %s", path.c_str(), e.what());
+      return false;
+    }
+  }
+
   void PathCallback(const nav_msgs::msg::Path::ConstSharedPtr& msg) {
-    if (!msg || !fusion_) return;
+    if (!msg) return;
     std::lock_guard<std::mutex> lock(mutex_);
     if (msg->poses.size() < 2) {
-      // ResetState() alone keeps the associated route for the next scan.
-      fusion_->SetRoute({});
+      active_route_.clear();
+      if (fusion_) fusion_->SetRoute({});
       nav_msgs::msg::Path empty;
       empty.header = msg->header;
       ref_pub_->publish(empty);
@@ -96,7 +157,8 @@ class TgsOnlineFusionRos2Node : public rclcpp::Node {
     for (const auto& ps : msg->poses) {
       route.emplace_back(ps.pose.position.x, ps.pose.position.y, ps.pose.position.z);
     }
-    fusion_->SetRoute(route);
+    active_route_ = route;
+    if (fusion_) fusion_->SetRoute(active_route_);
     RCLCPP_INFO(get_logger(), "TGS ROS2 fusion bound route with %zu waypoints", route.size());
   }
 
@@ -110,9 +172,7 @@ class TgsOnlineFusionRos2Node : public rclcpp::Node {
   }
 
   void CloudCallback(const sensor_msgs::msg::PointCloud2::ConstSharedPtr& msg) {
-    if (!msg || !fusion_ || !msg->width || !msg->height || msg->is_bigendian) return;
-    // Check the layout before allocating or reading, including organized clouds
-    // with padding after each row. Division avoids overflowing size products.
+    if (!msg || !msg->width || !msg->height || msg->is_bigendian) return;
     const std::size_t point_step = msg->point_step;
     const std::size_t row_step = msg->row_step;
     if (point_step < sizeof(float) || !row_step || msg->width > row_step / point_step ||
@@ -185,13 +245,12 @@ class TgsOnlineFusionRos2Node : public rclcpp::Node {
     tgs_core::FusionOutput out;
     {
       std::lock_guard<std::mutex> lock(mutex_);
-      if (!fusion_->HasRoute()) return;
+      if (!fusion_ || !fusion_->HasRoute()) return;
       const double stamp_sec = static_cast<double>(msg->header.stamp.sec) +
                                static_cast<double>(msg->header.stamp.nanosec) * 1e-9;
       out = fusion_->Update(pts, body_map, sensor_origin_map, stamp_sec);
     }
 
-    // 1. Publish 5-channel fused cloud (x, y, z, support, low_obstacle).
     sensor_msgs::msg::PointCloud2 cmsg;
     cmsg.header.stamp = msg->header.stamp;
     cmsg.header.frame_id = map_frame_;
@@ -219,7 +278,6 @@ class TgsOnlineFusionRos2Node : public rclcpp::Node {
     for (const auto& q : out.exclusions_odom) obs_pts.push_back(q);
     cloud_pub_->publish(cmsg);
 
-    // 2. Publish the obstacle PointCloud2 (non-support + verified pits).
     auto pub_xyz = [&](const rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr& pub,
                        const std::vector<Eigen::Vector3d>& arr) {
       sensor_msgs::msg::PointCloud2 m;
@@ -241,7 +299,6 @@ class TgsOnlineFusionRos2Node : public rclcpp::Node {
     pub_xyz(obstacles_pub_, obs_pts);
     if (!out.exclusions_odom.empty()) pub_xyz(exclusions_pub_, out.exclusions_odom);
 
-    // 3. Publish local body-height reference path.
     if (out.reference_odom.size() >= 2) {
       nav_msgs::msg::Path rpath;
       rpath.header = cmsg.header;
@@ -263,7 +320,6 @@ class TgsOnlineFusionRos2Node : public rclcpp::Node {
       ref_pub_->publish(rpath);
     }
 
-    // 4. Diagnostics JSON.
     std::ostringstream ds;
     ds << std::fixed << std::setprecision(3)
        << "{\"mode\":\"" << out.align.mode << "\",\"bz\":" << out.align.bz
@@ -288,12 +344,14 @@ class TgsOnlineFusionRos2Node : public rclcpp::Node {
   rclcpp::Subscription<nav_msgs::msg::Path>::SharedPtr path_sub_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr cloud_sub_;
+  rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr reload_srv_;
 
   std::string map_file_, map_frame_, robot_frame_, cloud_topic_, odom_topic_;
   bool cloud_is_registered_ = false;
   tgs_core::FusionConfig cfg_;
   std::unique_ptr<tgs_core::SurfacePlanner> planner_;
   std::unique_ptr<tgs_core::OnlineFusionEngine> fusion_;
+  std::vector<Eigen::Vector3d> active_route_;
 
   std::mutex mutex_;
   Eigen::Vector3d last_body_ = Eigen::Vector3d::Zero();

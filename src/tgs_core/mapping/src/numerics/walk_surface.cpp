@@ -1,3 +1,4 @@
+#include "tgs/stair_guard.hpp"
 #include "tgs/walk_surface.hpp"
 #include "spatial.hpp"
 #include <Eigen/Dense>
@@ -86,7 +87,8 @@ void ground(const Cloud& raw, const Cloud& normals, const Cloud& sensors, const 
             residuals.push_back(std::abs(a.row(k).dot(fit) - z[k]));
           if (fit.head<2>().norm() <= .85 && quantile(residuals, .9) <= .04 &&
               svd.singularValues().tail<1>()[0] > .05) {
-            reference = std::max(nominal - .18, std::min(nominal + .18, fit[2]));
+            reference = std::max(nominal - config.height_correction,
+                                 std::min(nominal + config.height_correction, fit[2]));
             gradients[i] = {fit[0], fit[1], 0};
           }
         }
@@ -107,10 +109,12 @@ void ground(const Cloud& raw, const Cloud& normals, const Cloud& sensors, const 
     result.ground_report["kept_pose_indices"].append(Json::UInt64(i));
     change = std::max(change, std::abs(path[i][2] - shared[i][2]));
   }
+  reviewStairIntervals(result, raw, normals, config, tree);
   for (size_t i = 1; i < result.path.size(); ++i) {
     const double distance = xy(result.path[i], result.path[i - 1]);
-    const double rise = std::abs(result.path[i][2] - result.path[i - 1][2]);
-    bool valid = distance > .02 && distance <= config.maximum_source_step &&
+    const double dz = result.path[i][2] - result.path[i - 1][2];
+    const double rise = std::abs(dz);
+    const bool valid = distance > .02 && distance <= config.maximum_source_step &&
                  rise <= config.maximum_source_height_step + config.maximum_source_grade * distance;
     result.valid_intervals.push_back(valid);
     if (!valid) result.ground_report["rejected_intervals"].append(Json::UInt64(i - 1));

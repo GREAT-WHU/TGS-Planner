@@ -122,6 +122,10 @@ int tgs_planner_diagnose(TgsPlannerHandle* h, const double start[3], const doubl
 int tgs_planner_suggest_contact(TgsPlannerHandle* h, const double query[3],
                                 double max_xy, double max_z, const TgsPolicyC* policy,
                                 double out_xyz[3]);
+int tgs_planner_resolve_goal(TgsPlannerHandle* h, const double query[3],
+                             double max_snap_z, const TgsPolicyC* policy,
+                             int32_t is_2d, double hint_z,
+                             double out_xyz[3], char* out_status, size_t status_len);
 
 // Online Fusion (Paper Sec. IV-B, Eqs. 11-13) backed by C++17 + OpenMP.
 TgsFusionConfigC tgs_fusion_default_config(void);

@@ -16,6 +16,7 @@ find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
+find_package(std_srvs REQUIRED)
 find_package(visualization_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
@@ -23,14 +24,14 @@ find_package(tf2_geometry_msgs REQUIRED)
 
 add_executable(tgs_global_planner_node src/tgs_global_planner_node.cpp)
 ament_target_dependencies(tgs_global_planner_node
-  rclcpp geometry_msgs nav_msgs std_msgs visualization_msgs tf2 tf2_ros tf2_geometry_msgs
+  rclcpp geometry_msgs nav_msgs std_msgs std_srvs visualization_msgs tf2 tf2_ros tf2_geometry_msgs
 )
 target_link_libraries(tgs_global_planner_node tgs_core::tgs_nav_core)
 target_compile_options(tgs_global_planner_node PRIVATE -Wall -Wextra -O3)
 
 add_executable(tgs_online_fusion_node src/tgs_online_fusion_node.cpp)
 ament_target_dependencies(tgs_online_fusion_node
-  rclcpp geometry_msgs nav_msgs sensor_msgs std_msgs tf2 tf2_ros tf2_geometry_msgs
+  rclcpp geometry_msgs nav_msgs sensor_msgs std_msgs std_srvs tf2 tf2_ros tf2_geometry_msgs
 )
 target_link_libraries(tgs_online_fusion_node tgs_core::tgs_nav_core)
 target_compile_options(tgs_online_fusion_node PRIVATE -Wall -Wextra -O3)
@@ -38,7 +39,7 @@ target_compile_options(tgs_online_fusion_node PRIVATE -Wall -Wextra -O3)
 install(TARGETS tgs_global_planner_node tgs_online_fusion_node
   DESTINATION lib/${PROJECT_NAME}
 )
-install(DIRECTORY launch
+install(DIRECTORY launch config
   DESTINATION share/${PROJECT_NAME}
 )
 

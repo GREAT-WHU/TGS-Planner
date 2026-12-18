@@ -2,7 +2,7 @@
 
 Supports ROS 1 (.bag) and ROS 2 (bag directory), both 'registered' and 'sensor' cloud layouts,
 optional world frame rotations (e.g. classic LOAM /camera_init y-up -> z-up, or upside-down flip_z),
-child_from_sensor extrinsics, nearest or SLERP timestamp synchronization, per-frame voxel thinning,
+child_from_sensor extrinsics, nearest or SLERP timestamp synchronization, chunked world-frame voxel thinning,
 PCD (ascii/binary/binary_compressed) reading, binary PCD + 8-column trajectory export, and optional
 automatic .tgs surface building & quality audit.
 """
@@ -11,6 +11,7 @@ import json
 import math
 import os
 import struct
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -23,6 +24,12 @@ SLAM_PRESETS: Dict[str, Dict[str, str]] = {
         "odom": "/Odometry",
         "layout": "registered",
         "description": "FAST-LIO / FAST-LIO2 registered scans + odometry",
+    },
+    "navigation_lio": {
+        "cloud": "/navigation_lio/deskewed",
+        "odom": "/navigation_lio/odom",
+        "layout": "sensor",
+        "description": "Onboard LIO deskewed body-frame scans (/navigation_lio/deskewed) + odometry (/navigation_lio/odom)",
     },
     "pointlio": {
         "cloud": "/cloud_registered",
@@ -191,7 +198,7 @@ def match_pose(
         dt1 = p1.stamp - t
         span = p1.stamp - p0.stamp
         max_span = max(0.25, 4.0 * max_skew)
-        if span <= 1e-9 or span > max_span:
+        if span <= 1e-9 or span > max_span or min(dt0, dt1) > max_skew:
             return None, min(dt0, dt1)
         alpha = dt0 / span
         xyz = (1.0 - alpha) * p0.xyz + alpha * p1.xyz
@@ -377,29 +384,28 @@ def write_trajectory(path: Path, poses: List[TimedPose]) -> None:
 
 
 def _unpack_pc2(msg) -> np.ndarray:
-    fmap = {f.name: f for f in msg.fields}
-    if not all(k in fmap for k in ("x", "y", "z")):
+    """Read organized or unorganized XYZ, honoring strides, byte order and field types."""
+    fields = {f.name: f for f in msg.fields}
+    step, w, h = int(msg.point_step), int(msg.width), int(msg.height)
+    if not w or not h:
         return np.empty((0, 3), dtype=np.float64)
-    ox, oy, oz = fmap["x"].offset, fmap["y"].offset, fmap["z"].offset
-    step = int(msg.point_step)
-    n = int(msg.width) * int(msg.height)
-    if n <= 0 or step < 12:
-        return np.empty((0, 3), dtype=np.float64)
-    buf = bytes(msg.data)
-    if ox == 0 and oy == 4 and oz == 8:
-        dt = np.dtype(
-            {"names": ["x", "y", "z"], "formats": ["<f4", "<f4", "<f4"], "offsets": [0, 4, 8], "itemsize": step}
-        )
-        arr = np.frombuffer(buf, dtype=dt, count=n)
-        pts = np.column_stack((arr["x"], arr["y"], arr["z"])).astype(np.float64)
-    else:
-        dt = np.dtype(
-            {"names": ["x", "y", "z"], "formats": ["<f4", "<f4", "<f4"], "offsets": [ox, oy, oz], "itemsize": step}
-        )
-        arr = np.frombuffer(buf, dtype=dt, count=n)
-        pts = np.column_stack((arr["x"], arr["y"], arr["z"])).astype(np.float64)
-    valid = np.isfinite(pts).all(axis=1) & (np.abs(pts).sum(axis=1) > 1e-6)
-    return pts[valid]
+    row = int(getattr(msg, "row_step", w * step))
+    buf = memoryview(msg.data).cast("B")
+    if min(step, w, h) <= 0 or row < w * step or len(buf) < h * row:
+        raise ValueError("Truncated or inconsistent PointCloud2 layout")
+    order = ">" if getattr(msg, "is_bigendian", False) else "<"
+    columns = []
+    for key in "xyz":
+        field = fields.get(key)
+        if field is None or field.datatype not in (7, 8) or getattr(field, "count", 1) != 1:
+            raise ValueError("PointCloud2 requires scalar float32 or float64 XYZ")
+        dt = np.dtype(order + ("f4" if field.datatype == 7 else "f8"))
+        if field.offset < 0 or field.offset + dt.itemsize > step:
+            raise ValueError("PointCloud2 field outside point_step")
+        columns.append(np.ndarray((h, w), dt, buffer=buf, offset=field.offset,
+                                  strides=(row, step)).ravel())
+    pts = np.column_stack(columns).astype(np.float64, copy=False)
+    return pts[np.isfinite(pts).all(axis=1) & (np.abs(pts).sum(axis=1) > 1e-6)]
 
 
 def _unpack_livox_custom(msg, filter_low_conf: bool = True) -> np.ndarray:
@@ -425,7 +431,14 @@ def _stamp_sec(header) -> float:
 
 
 def _iter_bag_messages(bag_path: Path, topics: List[str]):
-    """Yield (topic, msg) from ROS 1 .bag or ROS 2 bag directory."""
+    """Yield (topic, msg) from a ROS 1 .bag, a directory of split .bag volumes, or a ROS 2 bag directory."""
+    if bag_path.is_dir():
+        split_bags = sorted(bag_path.glob("*.bag"),
+                            key=lambda f: [int(v) if v.isdigit() else v for v in re.split(r"(\d+)", f.name)])
+        if split_bags:
+            for sub in split_bags:
+                yield from _iter_bag_messages(sub, topics)
+            return
     if bag_path.is_file():
         try:
             import rosbag  # type: ignore
@@ -483,10 +496,29 @@ def export_from_bag(
     stride: int = 1,
     limit: int = 0,
     voxel: float = 0.045,
+    support_view_height: float = 0.0,
+    support_view_depth: float = 0.0,
+    support_view_radius: float = 0.0,
+    support_view_close_uphill: float = 0.0,
+    obstacle_view_height: float = 0.0,
+    min_range: float = 0.0,
+    max_range: float = 0.0,
+    chunk_frames: int = 160,
 ) -> Dict[str, object]:
     """Extract registered map.pcd + sensor trajectory.txt from a SLAM rosbag."""
     if preset not in SLAM_PRESETS:
         raise ValueError(f"Unknown preset '{preset}'. Choose from {sorted(SLAM_PRESETS)}")
+    limits = (
+        voxel, min_range, max_range, max_skew,
+        support_view_height, support_view_depth,
+        support_view_radius, support_view_close_uphill, obstacle_view_height,
+    )
+    if not all(math.isfinite(x) and x >= 0 for x in limits) or (max_range and max_range <= min_range):
+        raise ValueError("Invalid voxel, range, skew or support limits")
+    if stride < 1 or limit < 0 or chunk_frames < 1:
+        raise ValueError("Invalid stride, frame limit or chunk size")
+    separate = (support_view_height > 0 or support_view_depth > 0 or
+                support_view_radius > 0 or support_view_close_uphill > 0)
     cfg = SLAM_PRESETS[preset]
     c_topic = cloud_topic or cfg["cloud"]
     o_topic = odom_topic or cfg["odom"]
@@ -518,6 +550,16 @@ def export_from_bag(
 
     sensor_traj: List[TimedPose] = []
     clouds: List[np.ndarray] = []
+    support_clouds: List[np.ndarray] = []
+    full_chunks: List[np.ndarray] = []
+    support_chunks: List[np.ndarray] = []
+
+    def flush():
+        for batch, chunks in ((clouds, full_chunks), (support_clouds, support_chunks)):
+            if batch:
+                chunks.append(voxel_thin(np.vstack(batch), voxel))
+                batch.clear()
+
     seen = 0
     matched = 0
     max_seen_skew = 0.0
@@ -538,10 +580,18 @@ def export_from_bag(
             pts = _unpack_pc2(msg)
         if len(pts) == 0:
             continue
-        pts = voxel_thin(pts, voxel)
         R_map_child = quat_to_rot(pose.quat)
         sensor_pos = pose.xyz + R_map_child @ ext_t
         sensor_quat = quat_mul(pose.quat, ext_q)
+        if min_range or max_range:
+            local = pts if c_layout == "sensor" else pts - sensor_pos
+            r2 = np.sum(local ** 2, axis=1)
+            mask = r2 >= min_range ** 2
+            if max_range:
+                mask &= r2 <= max_range ** 2
+            pts = pts[mask]
+            if not len(pts):
+                continue
         if c_layout == "sensor":
             R_map_sensor = R_map_child @ ext_R
             pts = pts @ R_map_sensor.T + sensor_pos
@@ -549,25 +599,62 @@ def export_from_bag(
             pts = pts @ R_world.T
             sensor_pos = R_world @ sensor_pos
             sensor_quat = quat_mul(q_world, sensor_quat)
-        clouds.append(pts)
+        # Select before thinning. A higher return in a shared voxel must
+        # never displace a valid tread, especially when looking downhill.
+        pts = pts.astype(np.float32)
+        if obstacle_view_height > 0.0:
+            obs_keep = (pts[:, 2] - sensor_pos[2]) <= obstacle_view_height
+            if obs_keep.any():
+                clouds.append(pts[obs_keep])
+        else:
+            clouds.append(pts)
+        if separate:
+            dz = pts[:, 2] - sensor_pos[2]
+            dxy2 = (pts[:, 0] - sensor_pos[0]) ** 2 + (pts[:, 1] - sensor_pos[1]) ** 2
+            keep = np.ones(len(pts), dtype=bool)
+            if support_view_height:
+                if support_view_close_uphill > support_view_height:
+                    keep &= (dz <= support_view_height) | ((dxy2 <= 1.6 * 1.6) & (dz <= support_view_close_uphill))
+                else:
+                    keep &= dz <= support_view_height
+            if support_view_depth:
+                keep &= dz >= -support_view_depth
+            if support_view_radius:
+                keep &= dxy2 <= support_view_radius * support_view_radius
+            if keep.any():
+                support_clouds.append(pts[keep])
+        if len(clouds) >= chunk_frames:
+            flush()
         sensor_traj.append(TimedPose(t, sensor_pos, sensor_quat))
         matched += 1
         max_seen_skew = max(max_seen_skew, skew)
         if limit > 0 and matched >= limit:
             break
 
-    if len(sensor_traj) < 3 or not clouds:
+    flush()
+    if separate and not support_chunks:
+        raise RuntimeError("No ground support in the configured height window")
+    if len(sensor_traj) < 3 or not full_chunks:
         raise RuntimeError(
             f"Insufficient matched frames ({matched}/{seen}) on topics cloud={c_topic}, odom={o_topic}"
         )
 
-    merged = np.vstack(clouds)
+    merged = np.vstack(full_chunks)
     if voxel > 0.0:
         merged = voxel_thin(merged, voxel)
     pcd_path = out / "map.pcd"
     traj_path = out / "trajectory.txt"
     write_binary_pcd(pcd_path, merged)
     write_trajectory(traj_path, sensor_traj)
+
+    support_pcd_path = ""
+    if separate:
+        sup_merged = np.vstack(support_chunks)
+        if voxel > 0.0:
+            sup_merged = voxel_thin(sup_merged, voxel)
+        sp = out / "support_view.pcd"
+        write_binary_pcd(sp, sup_merged)
+        support_pcd_path = str(sp)
 
     meta = {
         "bag": str(bag),
@@ -582,6 +669,11 @@ def export_from_bag(
         "max_skew_ms": round(max_seen_skew * 1000.0, 3),
         "points_exported": int(len(merged)),
         "pcd": str(pcd_path),
+        "support_pcd": support_pcd_path,
+        "support_view_height_m": float(support_view_height),
+        "support_view_depth_m": float(support_view_depth),
+        "range_m": [min_range, max_range],
+        "voxel_m": voxel,
         "trajectory": str(traj_path),
     }
     (out / "registration.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
