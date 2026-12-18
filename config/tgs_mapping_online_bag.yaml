@@ -1,0 +1,116 @@
+# TGS-Planner Surface Mapping Configuration (Sparse Single-Pass Online Bag Profile)
+# Tuned for single-pass 2 Hz - 10 Hz navigation rosbags (e.g. /aligned_points + /odom)
+# where discrete stair risers may step 0.20 - 0.25 m across 0.10 m cells and dense
+# quadruped odometry exhibits gait bobbing. Includes full structured-obstacle protection
+# and measured-tread stair bridge guards.
+
+resolution: 0.10
+vertical_bin: 0.06
+sensor_height: 0.49
+robot_half_width: 0.35
+threads: 4
+
+support_band: 0.10
+normal_radius: 0.24
+fit_radius: 0.30
+max_step: 0.26
+smooth_limit: 0.16
+corner_spread: 0.24
+plane_borrow_radius: 0.60
+plane_borrow_residual: 0.045
+max_gap_span: 0.70
+executed_anchor_radius: 4.0
+trajectory_max_segment: 1.5
+mesh_height_error: 0.015
+
+obstacle_min: 0.24
+obstacle_max: 0.40
+body_return_radius: 0.32
+body_return_margin: 0.04
+terrain_tolerance: 0.22
+refine_obstacle_edges: true
+obstacle_edge_subdivision_depth: 2
+obstacle_edge_margin: 0.01
+allow_flat_quad_merge: false
+
+# Post-reconstruction surface quality cleanup & dense odometry conditioning
+min_layer_separation: 0.90
+max_cell_slope: 1.25
+clip_partial_domains: false
+min_partial_support_ratio: 0.20
+fill_enclosed_holes: true
+prune_disconnected_components: true
+min_component_cells: 0
+surface_smooth_passes: 3
+surface_smooth_max_shift: 0.05
+filter_extra_stair_returns: true
+trajectory_keyframe_spacing: 0.45
+trajectory_smooth_window: 5
+
+enable_dp_ground_prior: true
+adapt_sensor_height_prior: true
+ground_min_clearance: 0.18
+ground_max_clearance: 1.25
+ground_plane_radius: 1.20
+ground_plane_max_residual: 0.06
+ground_surface_slope_max: 0.78
+ground_dp_max_gap_distance: 6.5
+ground_dp_max_step_xy: 1.8
+ground_dp_max_grade: 0.95
+
+walk_minimum_width: 0.90
+walk_padding: 0.08
+walk_height_correction: 0.18
+walk_max_source_step: 1.5
+walk_max_source_grade: 0.85
+walk_max_source_height_step: 0.24
+walk_lateral_search: 2.5
+walk_observation_window: 0.35
+walk_lateral_gap: 0.30
+walk_enable_stair_bridge: true
+walk_stair_window_max_grade: 0.95
+walk_stair_max_single_step_dz: 1.05
+
+# Directed stair repair requires measured intermediate tread support.
+walk_stair_max_span: 0.90
+walk_stair_max_shift: 0.30
+walk_stair_min_flank_rise: 0.035
+walk_stair_witness_width: 0.60
+walk_stair_witness_dz: 0.18
+walk_stair_min_normal_z: 0.55
+walk_stair_min_samples: 3
+walk_stair_min_lateral: 0.08
+
+# Keep real structured vertical obstacles near the trajectory via height-bin diversity.
+structure_xy_bin: 0.035
+structure_z_bin: 0.03
+structure_min_bins: 3
+structure_min_span: 0.11
+low_cluster_min_height: 0.055
+low_cluster_max_slope: 0.15
+low_cluster_min_columns: 3
+protect_low_clusters: false
+
+# Same-column layer ranking weights.
+layer_match_xy: 0.70
+layer_match_z: 0.65
+layer_traj_weight: 300.0
+layer_match_weight: 1500.0
+layer_z_penalty: 3000.0
+layer_xy_penalty: 200.0
+layer_neighbor_weight: 45.0
+layer_ground_weight: 25.0
+layer_chart_weight: 15.0
+layer_raw_weight: 10.0
+layer_slope_limit: 0.90
+layer_slope_penalty: 80.0
+layer_area_weight: 12.0
+layer_elevation_penalty: 2.0
+
+# Dense stair correction conditional on local motion and measured returns.
+walk_dense_stair_filter: true
+walk_dense_stair_window: 0.60
+walk_dense_stair_max_step: 0.26
+walk_dense_stair_min_rise: 0.16
+walk_dense_stair_max_error: 0.48
+walk_dense_stair_residual: 0.055

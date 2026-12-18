@@ -19,7 +19,7 @@ benchmarks/
 *.bag.active
 *.pcd
 !examples/real_world/stairs_and_ramp.pcd
-!examples/real_world/long_slope.pcd
+!examples/real_world/indoor_two_floor.pcd
 !src/tgs_core/mapping/examples/smoke/control_*/map.pcd
 *.ply
 *.tgs

@@ -26,6 +26,7 @@
 #include <std_msgs/Bool.h>
 #include <std_msgs/Float64MultiArray.h>
 #include <std_msgs/String.h>
+#include <std_srvs/Trigger.h>
 #include <tf2_geometry_msgs/tf2_geometry_msgs.h>
 #include <tf2_ros/transform_listener.h>
 
@@ -36,9 +37,6 @@
 #include "tgs_planner_ros/self_filter.hpp"
 
 namespace {
-
-constexpr double kFusionRoiRadius = 4.5;
-constexpr double kFusionRoiHalfZ = 2.0;
 
 struct RawReturn {
   Eigen::Vector3f body;
@@ -67,46 +65,79 @@ class TgsOnlineFusionNode {
     pnh_.param("cloud_is_registered", cloud_is_registered_, false);
     pnh_.param("prefer_livox_tagged", prefer_livox_tagged_, true);
     pnh_.param("mid360_other_confidence_filter", mid360_filter_, true);
+    pnh_.param("livox_fallback_timeout", livox_fallback_timeout_, 1.0);
+    pnh_.param("tf_lookup_timeout", tf_lookup_timeout_, 0.02);
+    pnh_.param("input_timeout", input_timeout_, 0.60);
+    pnh_.param("enforce_input_timeout", enforce_input_timeout_, false);
+    pnh_.param("exclusion_pillar_height", exclusion_pillar_height_, 0.15);
+
     pnh_.param("self_filter_half_x", self_filter_.half_x, 0.20);
     pnh_.param("self_filter_half_y", self_filter_.half_y, 0.11);
     pnh_.param("self_filter_half_z", self_filter_.half_z, 0.08);
     pnh_.param("self_filter_go2_head", self_filter_.filter_go2_head, true);
     pnh_.param("self_filter_leg_echo", self_filter_.filter_leg_echo, true);
     pnh_.param("path_is_support_height", path_is_support_height_, true);
+    pnh_.param("require_localization_gate", require_loc_gate_, false);
+    pnh_.param<std::string>("localization_gate_topic", loc_gate_topic_, "/localization/ready");
 
-    // Paper Sec. IV-B & Sec. V parameters.
+    // Paper Sec. IV-B & Sec. V parameters (every FusionConfig & AlignmentConfig field configurable).
     pnh_.param("path_base_height", fusion_cfg_.base_height, 0.48);
+    pnh_.param("route_densify_step", fusion_cfg_.route_densify_step, 0.10);
+    pnh_.param("route_window_half", fusion_cfg_.route_window_half, 5.5);
+    pnh_.param("roi_radius", fusion_cfg_.roi_radius, 4.5);
+    pnh_.param("roi_half_z", fusion_cfg_.roi_half_z, 2.0);
+    pnh_.param("corridor_lateral", fusion_cfg_.corridor_lateral, 2.5);
+    pnh_.param("flat_corridor_lateral", fusion_cfg_.flat_corridor_lateral, 4.5);
     pnh_.param("tau_p", fusion_cfg_.tau_p, 0.16);
     pnh_.param("tau_obs", fusion_cfg_.tau_obs, 0.05);
     pnh_.param("low_obstacle_max_height", fusion_cfg_.low_obs_max_height, 0.30);
+    pnh_.param("flat_span_thresh", fusion_cfg_.flat_span_thresh, 0.07);
     pnh_.param("svd_lateral_limit", fusion_cfg_.svd_lateral_limit, 1.25);
     pnh_.param("r_ray", fusion_cfg_.r_ray, 0.08);
+    pnh_.param("ray_lip_radius", fusion_cfg_.ray_lip_radius, 0.20);
     pnh_.param("ray_min_rays_per_cell", fusion_cfg_.ray_min_rays_per_cell, 2);
     pnh_.param("ray_min_confirm_frames", fusion_cfg_.ray_min_confirm_frames, 3);
+    pnh_.param("ray_vote_window_sec", fusion_cfg_.ray_vote_window_sec, 0.45);
+    pnh_.param("ray_vote_gap_sec", fusion_cfg_.ray_vote_gap_sec, 0.25);
     pnh_.param("enable_ray_drops", fusion_cfg_.enable_ray_drops, true);
     pnh_.param("riser_history_frames", fusion_cfg_.riser_history_frames, 2);
+    pnh_.param("riser_history_max_age", fusion_cfg_.riser_history_max_age, 0.25);
     pnh_.param("enable_landing_handoff", fusion_cfg_.enable_landing_handoff, true);
+    pnh_.param("landing_min_sectors", fusion_cfg_.landing_min_sectors, 8);
+    pnh_.param("landing_min_confirm_frames", fusion_cfg_.landing_min_confirm_frames, 2);
+    pnh_.param("landing_max_residual", fusion_cfg_.landing_max_residual, 0.045);
     pnh_.param("enable_interior_bridge", fusion_cfg_.enable_interior_bridge, true);
     pnh_.param("enable_step_link_risers", fusion_cfg_.enable_step_link_risers, true);
     pnh_.param("enable_offroute_sheet_fallback", fusion_cfg_.enable_offroute_sheet_fallback, true);
     pnh_.param("enable_speckle_filter", fusion_cfg_.enable_speckle_filter, true);
     pnh_.param("terrain_direct_exit_frames", terrain_direct_exit_frames_, 4);
+
+    pnh_.param("align_cell_size", fusion_cfg_.align.cell_size, 0.15);
+    pnh_.param("align_local_radius", fusion_cfg_.align.local_radius, 4.5);
+    pnh_.param("align_lateral_limit", fusion_cfg_.align.lateral_limit, 2.5);
+    pnh_.param("align_prior_query_tolerance", fusion_cfg_.align.prior_query_tolerance, 0.20);
+    pnh_.param("align_max_candidate_residual", fusion_cfg_.align.max_candidate_residual, 0.35);
+    pnh_.param("align_max_cell_residual_spread", fusion_cfg_.align.max_cell_residual_spread, 0.045);
+    pnh_.param("align_max_cell_prior_spread", fusion_cfg_.align.max_cell_prior_spread, 0.045);
     pnh_.param("align_inlier_threshold", fusion_cfg_.align.inlier_threshold, 0.022);
     pnh_.param("align_max_tilt_deg", fusion_cfg_.align.max_tilt_deg, 4.0);
     pnh_.param("align_max_abs_bz", fusion_cfg_.align.max_abs_bz, 0.14);
+    pnh_.param("align_min_inliers_3dof", fusion_cfg_.align.min_inliers_3dof, 35);
+    pnh_.param("align_min_inlier_ratio_3dof", fusion_cfg_.align.min_inlier_ratio_3dof, 0.45);
+    pnh_.param("align_min_cov_eig_3dof", fusion_cfg_.align.min_cov_eig_3dof, 0.08);
+    pnh_.param("align_max_mad_3dof", fusion_cfg_.align.max_mad_3dof, 0.018);
+    pnh_.param("align_min_inliers_1dof", fusion_cfg_.align.min_inliers_1dof, 20);
+    pnh_.param("align_ema_alpha", fusion_cfg_.align.ema_alpha, 0.60);
+    pnh_.param("align_deadband_bz", fusion_cfg_.align.deadband_bz, 0.006);
+    pnh_.param("align_deadband_grad", fusion_cfg_.align.deadband_grad, 0.0025);
+    pnh_.param("align_n_triplets", fusion_cfg_.align.n_triplets, 72);
 
     if (!map_file_.empty()) {
-      auto surf = tgs_core::Surface::Load(map_file_, map_frame_);
-      planner_ = std::make_unique<tgs_core::SurfacePlanner>(std::move(surf));
-      fusion_ = std::make_unique<tgs_core::OnlineFusionEngine>(*planner_, fusion_cfg_);
-      ROS_INFO("TGS online fusion loaded surface '%s' (%zu cells, res=%.2fm)",
-               map_file_.c_str(), planner_->surface().cells.size(),
-               planner_->surface().resolution);
+      LoadSurface(map_file_);
     } else {
       ROS_WARN("TGS online fusion started without surface_map_file (passthrough obstacle mode)");
     }
 
-    // Standard planner-agnostic ROS 1 interface (mirrors ROS 2 /tgs/* topics).
     cloud_pub_ = nh_.advertise<sensor_msgs::PointCloud2>("/tgs/cloud", 2);
     obstacles_pub_ = nh_.advertise<sensor_msgs::PointCloud2>("/tgs/obstacles", 2);
     exclusions_pub_ = nh_.advertise<sensor_msgs::PointCloud2>("/tgs/exclusions", 2);
@@ -120,9 +151,13 @@ class TgsOnlineFusionNode {
     path_sub_ = nh_.subscribe("/tgs/path", 1, &TgsOnlineFusionNode::PathCallback, this);
     odom_sub_ = nh_.subscribe("/odom", 5, &TgsOnlineFusionNode::OdomCallback, this);
     cloud_sub_ = nh_.subscribe("/points", 2, &TgsOnlineFusionNode::CloudCallback, this);
+    if (require_loc_gate_) {
+      loc_gate_sub_ = nh_.subscribe(loc_gate_topic_, 2, &TgsOnlineFusionNode::LocGateCallback, this);
+    }
 #ifdef TGS_HAS_LIVOX_MSG
     livox_sub_ = nh_.subscribe("/livox/lidar", 2, &TgsOnlineFusionNode::LivoxCallback, this);
 #endif
+    reload_srv_ = pnh_.advertiseService("reload_map", &TgsOnlineFusionNode::ReloadMapCallback, this);
 
     worker_ = std::thread(&TgsOnlineFusionNode::WorkerLoop, this);
   }
@@ -137,6 +172,45 @@ class TgsOnlineFusionNode {
   }
 
  private:
+  bool LoadSurface(const std::string& path) {
+    try {
+      auto surf = tgs_core::Surface::Load(path, map_frame_);
+      auto pl = std::make_unique<tgs_core::SurfacePlanner>(std::move(surf));
+      auto eng = std::make_unique<tgs_core::OnlineFusionEngine>(*pl, fusion_cfg_);
+      std::lock_guard<std::mutex> lock(fusion_mutex_);
+      if (!active_route_.empty()) eng->SetRoute(active_route_);
+      fusion_ = std::move(eng);
+      planner_ = std::move(pl);
+      ROS_INFO("TGS online fusion loaded surface '%s' (%zu cells, res=%.2fm)",
+               path.c_str(), planner_->surface().cells.size(), planner_->surface().resolution);
+      return true;
+    } catch (const std::exception& e) {
+      ROS_ERROR("TGS online fusion failed to load '%s': %s", path.c_str(), e.what());
+      return false;
+    }
+  }
+
+  bool ReloadMapCallback(std_srvs::Trigger::Request&, std_srvs::Trigger::Response& res) {
+    std::string target = map_file_;
+    pnh_.param<std::string>("surface_map_file", target, map_file_);
+    map_file_ = target;
+    if (map_file_.empty()) {
+      res.success = false;
+      res.message = "surface_map_file is empty";
+      return true;
+    }
+    const bool ok = LoadSurface(map_file_);
+    res.success = ok;
+    res.message = ok ? ("Reloaded fusion surface: " + map_file_) : ("Failed to reload: " + map_file_);
+    return true;
+  }
+
+  void LocGateCallback(const std_msgs::Bool::ConstPtr& msg) {
+    if (!msg) return;
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    loc_gate_ready_ = msg->data;
+  }
+
   void PathCallback(const nav_msgs::Path::ConstPtr& msg) {
     if (!msg) return;
     std::lock_guard<std::mutex> lock(state_mutex_);
@@ -177,6 +251,7 @@ class TgsOnlineFusionNode {
 
     std::lock_guard<std::mutex> lock(state_mutex_);
     last_odom_ = out;
+    last_odom_rx_ = ros::Time::now();
     have_odom_ = true;
   }
 
@@ -198,8 +273,8 @@ class TgsOnlineFusionNode {
                               geometry_msgs::TransformStamped& robot_from_sensor) {
     auto try_frame = [&](const std::string& frame) -> bool {
       try {
-        map_from_sensor = tf_buffer_.lookupTransform(map_frame_, frame, stamp, ros::Duration(0.02));
-        robot_from_sensor = tf_buffer_.lookupTransform(robot_frame_, frame, stamp, ros::Duration(0.02));
+        map_from_sensor = tf_buffer_.lookupTransform(map_frame_, frame, stamp, ros::Duration(tf_lookup_timeout_));
+        robot_from_sensor = tf_buffer_.lookupTransform(robot_frame_, frame, stamp, ros::Duration(tf_lookup_timeout_));
         return true;
       } catch (const tf2::TransformException&) {
         try {
@@ -228,7 +303,7 @@ class TgsOnlineFusionNode {
       std::lock_guard<std::mutex> lock(state_mutex_);
       if (!last_livox_rx_.isZero()) {
         const double age = (ros::Time::now() - last_livox_rx_).toSec();
-        if (age >= -0.05 && age <= 1.0) return;
+        if (age >= -0.05 && age <= livox_fallback_timeout_) return;
       }
     }
 #endif
@@ -257,6 +332,11 @@ class TgsOnlineFusionNode {
     if (cloud_is_registered_ || msg->header.frame_id == map_frame_) {
       std::lock_guard<std::mutex> lock(state_mutex_);
       if (!have_odom_) return;
+      if (enforce_input_timeout_ && input_timeout_ > 0.0 && !last_odom_rx_.isZero() &&
+          (ros::Time::now() - last_odom_rx_).toSec() > input_timeout_) {
+        ROS_WARN_THROTTLE(2.0, "TGS fusion skipped cloud: odom older than input_timeout=%.2fs", input_timeout_);
+        return;
+      }
       job.body_map = Eigen::Vector3d(last_odom_.pose.pose.position.x,
                                      last_odom_.pose.pose.position.y,
                                      last_odom_.pose.pose.position.z);
@@ -362,20 +442,19 @@ class TgsOnlineFusionNode {
 
   void ProcessJob(const CloudJob& job) {
     const auto t0 = std::chrono::steady_clock::now();
-    // The queue can replace a pending scan. Consume route changes only when
-    // the worker actually starts a scan for the current route.
     std::vector<Eigen::Vector3d> route;
     bool changed = false;
+    bool loc_ok = true;
     {
       std::lock_guard<std::mutex> lock(state_mutex_);
       if (job.route_id != route_id_) return;
+      if (require_loc_gate_ && !loc_gate_ready_) loc_ok = false;
       if (route_dirty_) {
         route.swap(pending_support_route_);
         route_dirty_ = false;
         changed = true;
       }
     }
-    if (fusion_ && changed) fusion_->SetRoute(route);
 
     std::vector<Eigen::Vector3d> roi_points;
     roi_points.reserve(job.returns.size());
@@ -388,7 +467,8 @@ class TgsOnlineFusionNode {
       if (self_filter_.Contains(r.body.x(), r.body.y(), r.body.z())) continue;
 
       const double dxy = std::hypot(r.map.x() - job.body_map.x(), r.map.y() - job.body_map.y());
-      if (dxy <= kFusionRoiRadius && std::abs(r.map.z() - job.body_map.z()) <= kFusionRoiHalfZ) {
+      if (dxy <= fusion_cfg_.roi_radius &&
+          std::abs(r.map.z() - job.body_map.z()) <= fusion_cfg_.roi_half_z) {
         roi_points.push_back(r.map);
       } else {
         occupied_cloud->push_back(pcl::PointXYZ(r.map.x(), r.map.y(), r.map.z()));
@@ -397,30 +477,38 @@ class TgsOnlineFusionNode {
 
     tgs_core::FusionOutput out;
     bool next_terrain_direct = false;
-    if (fusion_ && fusion_->HasRoute() && !roi_points.empty()) {
-      out = fusion_->Update(roi_points, job.body_map, job.sensor_origin_map, job.stamp.toSec());
-      for (std::size_t i = 0; i < roi_points.size(); ++i) {
-        const auto& p = roi_points[i];
-        if (out.support_mask[i]) {
-          support_cloud->push_back(pcl::PointXYZ(p.x(), p.y(), p.z()));
-        } else if (out.low_obstacle_mask[i]) {
-          low_cloud->push_back(pcl::PointXYZ(p.x(), p.y(), p.z()));
-        } else if (!out.speckle_mask[i]) {
+    {
+      std::lock_guard<std::mutex> flock(fusion_mutex_);
+      if (changed) {
+        active_route_ = route;
+        if (fusion_) fusion_->SetRoute(active_route_);
+      }
+      if (loc_ok && fusion_ && fusion_->HasRoute() && !roi_points.empty()) {
+        out = fusion_->Update(roi_points, job.body_map, job.sensor_origin_map, job.stamp.toSec());
+        for (std::size_t i = 0; i < roi_points.size(); ++i) {
+          const auto& p = roi_points[i];
+          if (out.support_mask[i]) {
+            support_cloud->push_back(pcl::PointXYZ(p.x(), p.y(), p.z()));
+          } else if (out.low_obstacle_mask[i]) {
+            low_cloud->push_back(pcl::PointXYZ(p.x(), p.y(), p.z()));
+          } else if (!out.speckle_mask[i]) {
+            occupied_cloud->push_back(pcl::PointXYZ(p.x(), p.y(), p.z()));
+          }
+        }
+        for (const auto& ex : out.exclusions_odom) {
+          occupied_cloud->push_back(pcl::PointXYZ(ex.x(), ex.y(), ex.z()));
+          if (exclusion_pillar_height_ > 0.0) {
+            occupied_cloud->push_back(pcl::PointXYZ(ex.x(), ex.y(), ex.z() + exclusion_pillar_height_));
+          }
+        }
+        next_terrain_direct = out.on_non_flat;
+      } else {
+        for (const auto& p : roi_points) {
           occupied_cloud->push_back(pcl::PointXYZ(p.x(), p.y(), p.z()));
         }
       }
-      for (const auto& ex : out.exclusions_odom) {
-        occupied_cloud->push_back(pcl::PointXYZ(ex.x(), ex.y(), ex.z()));
-        occupied_cloud->push_back(pcl::PointXYZ(ex.x(), ex.y(), ex.z() + 0.15));
-      }
-      next_terrain_direct = out.on_non_flat;
-    } else {
-      for (const auto& p : roi_points) {
-        occupied_cloud->push_back(pcl::PointXYZ(p.x(), p.y(), p.z()));
-      }
     }
 
-    // Class-separated VoxelGrid downsampling so low obstacles never merge with ground centroids.
     pcl::VoxelGrid<pcl::PointXYZ> voxel;
     voxel.setLeafSize(cloud_voxel_, cloud_voxel_, cloud_voxel_);
     pcl::PointCloud<pcl::PointXYZ> free_ds, occ_ds, low_ds;
@@ -437,7 +525,6 @@ class TgsOnlineFusionNode {
       voxel.filter(low_ds);
     }
 
-    // 1. 5-channel labeled fused PointCloud2 (x, y, z, support, low_obstacle).
     sensor_msgs::PointCloud2 out_msg;
     out_msg.header.stamp = job.stamp;
     out_msg.header.frame_id = map_frame_;
@@ -471,7 +558,6 @@ class TgsOnlineFusionNode {
     sensor_odom.pose.pose.position.z = job.map_from_sensor.transform.translation.z;
     sensor_odom.pose.pose.orientation = job.map_from_sensor.transform.rotation;
 
-    // 2. Planner-agnostic obstacle cloud (non-support + low obstacles + confirmed pits).
     sensor_msgs::PointCloud2 obs_msg;
     obs_msg.header = out_msg.header;
     sensor_msgs::PointCloud2Modifier omod(obs_msg);
@@ -483,7 +569,6 @@ class TgsOnlineFusionNode {
       for (const auto& p : low_ds) { *ox = p.x; *oy = p.y; *oz = p.z; ++ox; ++oy; ++oz; }
     }
 
-    // 3. Confirmed Eq. (13) missing-support exclusion cloud.
     sensor_msgs::PointCloud2 ex_msg;
     if (!out.exclusions_odom.empty()) {
       ex_msg.header = out_msg.header;
@@ -499,7 +584,6 @@ class TgsOnlineFusionNode {
       }
     }
 
-    // 4. Local body-height reference path window.
     nav_msgs::Path rpath;
     if (out.reference_odom.size() >= 2) {
       rpath.header = out_msg.header;
@@ -520,8 +604,6 @@ class TgsOnlineFusionNode {
       }
     }
 
-    // A clear, cancel or replan can arrive while fusion runs. Check and publish
-    // under the same lock as PathCallback so an old job cannot undo a reset.
     {
       std::lock_guard<std::mutex> lock(state_mutex_);
       if (job.route_id != route_id_) return;
@@ -556,7 +638,9 @@ class TgsOnlineFusionNode {
 
     std::ostringstream ds;
     ds << std::fixed << std::setprecision(3)
-       << "{\"mode\":\"" << out.align.mode << "\",\"bz\":" << out.align.bz
+       << "{\"mode\":\"" << (loc_ok ? out.align.mode : std::string("gated"))
+       << "\",\"loc_ok\":" << (loc_ok ? "true" : "false")
+       << ",\"bz\":" << out.align.bz
        << ",\"tilt_deg\":" << out.align.tilt_deg << ",\"ground\":" << out.ground_hits
        << ",\"obs\":" << out.obstacle_hits << ",\"low\":" << out.low_obstacle_hits
        << ",\"risers\":" << out.riser_hits << ",\"step_risers\":" << out.step_link_riser_hits
@@ -575,29 +659,40 @@ class TgsOnlineFusionNode {
 
   ros::Publisher cloud_pub_, obstacles_pub_, exclusions_pub_, ref_pub_,
       terrain_direct_pub_, sensor_pub_, body_pub_, diag_pub_, timing_pub_;
-  ros::Subscriber path_sub_, odom_sub_, cloud_sub_;
+  ros::Subscriber path_sub_, odom_sub_, cloud_sub_, loc_gate_sub_;
+  ros::ServiceServer reload_srv_;
 #ifdef TGS_HAS_LIVOX_MSG
   ros::Subscriber livox_sub_;
   ros::Time last_livox_rx_;
 #endif
 
-  std::string map_file_, map_frame_, robot_frame_;
+  std::string map_file_, map_frame_, robot_frame_, loc_gate_topic_;
   double cloud_voxel_ = 0.06;
   bool cloud_is_registered_ = false;
   bool prefer_livox_tagged_ = true;
   bool mid360_filter_ = true;
+  double livox_fallback_timeout_ = 1.0;
+  double tf_lookup_timeout_ = 0.02;
+  double input_timeout_ = 0.60;
+  bool enforce_input_timeout_ = false;
+  double exclusion_pillar_height_ = 0.15;
   bool path_is_support_height_ = true;
+  bool require_loc_gate_ = false;
+  bool loc_gate_ready_ = true;
   tgs_planner_ros::RobotSelfFilter self_filter_;
   tgs_core::FusionConfig fusion_cfg_;
 
+  std::mutex fusion_mutex_;
   std::unique_ptr<tgs_core::SurfacePlanner> planner_;
   std::unique_ptr<tgs_core::OnlineFusionEngine> fusion_;
+  std::vector<Eigen::Vector3d> active_route_;
 
   std::mutex state_mutex_;
   bool terrain_direct_ = false;
   int terrain_direct_exit_frames_ = 4;
   int flat_exit_streak_ = 0;
   bool have_odom_ = false;
+  ros::Time last_odom_rx_;
   bool route_dirty_ = false;
   std::uint32_t route_id_ = 0;
   std::vector<Eigen::Vector3d> pending_support_route_;

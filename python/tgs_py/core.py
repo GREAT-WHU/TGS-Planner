@@ -180,6 +180,12 @@ def _lib() -> ctypes.CDLL:
     ]
     lib.tgs_planner_suggest_contact.restype = ctypes.c_int
 
+    lib.tgs_planner_resolve_goal.argtypes = [
+        vp, dp, ctypes.c_double, ctypes.POINTER(_TgsPolicyC),
+        ctypes.c_int32, ctypes.c_double, dp, cp, ctypes.c_size_t,
+    ]
+    lib.tgs_planner_resolve_goal.restype = ctypes.c_int
+
     lib.tgs_fusion_default_config.argtypes = []
     lib.tgs_fusion_default_config.restype = _TgsFusionConfigC
 
@@ -498,6 +504,28 @@ class TgsPlanner:
             out.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
         )
         return out.copy() if rc == 1 else None
+
+    def resolve_goal(
+        self, query, max_snap_z: float = 0.25,
+        policy: PlanningPolicy = PlanningPolicy(),
+        is_2d: bool = False, hint_z: float = 0.0,
+    ) -> Tuple[bool, np.ndarray, str]:
+        pq = np.ascontiguousarray(query, dtype=np.float64).reshape(3)
+        cp = policy._to_c()
+        out = np.empty((3,), dtype=np.float64)
+        st = ctypes.create_string_buffer(64)
+        rc = _lib().tgs_planner_resolve_goal(
+            self._handle,
+            pq.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            float(max_snap_z),
+            ctypes.byref(cp),
+            1 if is_2d else 0,
+            float(hint_z),
+            out.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            st,
+            len(st),
+        )
+        return (rc == 1), out, st.value.decode("utf-8", "replace")
 
 
 class TgsOnlineFusion:

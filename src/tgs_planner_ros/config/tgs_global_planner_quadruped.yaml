@@ -1,0 +1,43 @@
+# TGS-Planner Global Surface Planner Configuration (Quadruped Multi-Level Profile)
+# Enforces exact-XY ClosestLayer multi-floor goal resolution (no silent XY shifts or
+# silent radius shrinking) and strict TF freshness checks for onboard local-planner coupling.
+
+map_frame: map
+robot_frame: base_link
+
+base_height: 0.48
+goal_z_is_base_height: false
+
+robot_radius: 0.30
+allow_radius_fallback: false
+min_fallback_radius: 0.15
+height_tolerance: 0.16
+boundary_range: 0.70
+boundary_weight: 3.0
+max_expansions: 300000
+time_budget_ms: 3500.0
+path_densify_step: 0.10
+
+# Exact-XY multi-floor resolution (ClosestLayer semantics)
+lock_goal_xy: true
+use_goal_region_search: false
+goal_region_xy: 0.0
+goal_region_z: 0.16
+max_goal_snap_z: 0.25
+max_goal_snap_offset: 0.20
+max_path_start_offset: 0.35
+clicked_point_query_tol: 0.25
+
+# Strict dynamic TF freshness checks for onboard robot safety
+max_robot_tf_age: 0.50
+max_robot_tf_future_skew: 0.20
+robot_tf_wait_timeout: 0.30
+enforce_tf_freshness: true
+
+default_start_z: 0.0
+default_goal_z: 0.0
+prewarm_clearance: true
+publish_surface_markers: true
+contour_step: 0.0
+marker_z_offset: 0.12
+path_marker_width: 0.07

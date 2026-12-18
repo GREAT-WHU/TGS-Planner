@@ -1,7 +1,10 @@
 #include "trajectory_surface.hpp"
+#include "config_loader.hpp"
+#include "revisit.hpp"
 #include "io.hpp"
 #include "mesh.hpp"
 #include "topology.hpp"
+#include "surface_cleanup.hpp"
 #include "partial_domain_mesh.hpp"
 #include "tgs/array_io.hpp"
 #include "tgs/global_planner.hpp"
@@ -11,6 +14,7 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <set>
 #include <stdexcept>
 
 int main(int argc,char** argv) {
@@ -24,24 +28,39 @@ int main(int argc,char** argv) {
     if(argc==2 && std::string(argv[1])=="--help") {
       std::cout<<"TGS-Planner continuous triangle surface mapper\n"
         <<"--pcd POINT_CLOUD --trajectory KEY_POSES --output NEW_DIRECTORY\n"
-        <<"[--threads 6] [--resolution .1] [--sensor-height-m .396]\nSingle point-cloud mode reads only --pcd and trajectory; it never discovers companion files.\n[--ground OPTIONAL_GROUND] [--obstacles OPTIONAL_OBSTACLES] are advanced compatibility inputs.\n";return 0;
+        <<"[--config CONFIG.yaml|json] [--threads 6] [--resolution .1] [--sensor-height-m .396]\n"
+        <<"[--max-step-m .22] [--refine-obstacle-edges 0|1] [--max-gap-span .60]\n"
+        <<"[--ground OPTIONAL_GROUND] [--obstacles OPTIONAL_OBSTACLES]\n"
+        <<"[--revisit-cloud OPTIONAL_PCD --revisit-trajectory OPTIONAL_TRAJ]\n";return 0;
     }
     std::map<std::string,std::string> args;
     for(int i=1;i<argc;i+=2){
       if(i+1>=argc)throw std::invalid_argument("Every option needs a value");
       if(!args.emplace(argv[i],argv[i+1]).second)throw std::invalid_argument("Duplicate option");
     }
+    const std::set<std::string> known_opts={
+      "--pcd","--ground","--obstacles","--trajectory","--output",
+      "--config","--threads","--resolution","--sensor-height-m",
+      "--max-step-m","--refine-obstacle-edges","--max-gap-span",
+      "--revisit-cloud","--revisit-trajectory"};
     for(const auto& item:args)
-      if(item.first!="--pcd"&&item.first!="--ground"&&item.first!="--obstacles"&&item.first!="--trajectory"&&item.first!="--output"&&item.first!="--threads"&&item.first!="--resolution"&&item.first!="--sensor-height-m")
+      if(!known_opts.count(item.first))
         throw std::invalid_argument("Unknown option "+item.first);
     for(const auto* key:{"--pcd","--trajectory","--output"})
       if(!args.count(key))throw std::invalid_argument(std::string("Missing ")+key);
     auto numeric=[&](const char* key){size_t used=0;double result=std::stod(args.at(key),&used);
       if(used!=args.at(key).size()||!std::isfinite(result))throw std::invalid_argument(std::string("Invalid ")+key);return result;};
     Config cfg;
+    if(args.count("--config")) config_io::LoadConfigFile(args.at("--config"), cfg);
     if(args.count("--threads")){const double n=numeric("--threads");if(n<1||n>64||n!=std::floor(n))throw std::invalid_argument("threads must be 1..64");cfg.threads=int(n);}
     if(args.count("--resolution")){cfg.resolution=numeric("--resolution");if(cfg.resolution<=0)throw std::invalid_argument("Positive resolution required");}
     if(args.count("--sensor-height-m")){cfg.sensor_height=numeric("--sensor-height-m");if(cfg.sensor_height<=0)throw std::invalid_argument("Positive sensor height required");}
+    if(args.count("--max-step-m")){cfg.max_step=numeric("--max-step-m");if(cfg.max_step<=0)throw std::invalid_argument("Positive max-step-m required");}
+    if(args.count("--refine-obstacle-edges")){cfg.refine_obstacle_edges=config_io::ParseBool(args.at("--refine-obstacle-edges"),"--refine-obstacle-edges");}
+    if(args.count("--max-gap-span")){cfg.max_gap_span=numeric("--max-gap-span");if(cfg.max_gap_span<0)throw std::invalid_argument("Non-negative max-gap-span required");}
+    config_io::ValidateConfig(cfg);
+    if(args.count("--revisit-cloud")!=args.count("--revisit-trajectory"))
+      throw std::invalid_argument("--revisit-cloud and --revisit-trajectory must be paired");
     const auto output=fs::absolute(args.at("--output"));
     if(fs::exists(output))throw std::runtime_error("Refusing existing output directory");
     EvidenceInput input;
@@ -52,6 +71,23 @@ int main(int argc,char** argv) {
     input.trajectory=tgs::readTrajectory(args.at("--trajectory"),"keyposes",0);
     if(input.raw.empty()||input.trajectory.size()<2)throw std::invalid_argument("Nonempty point cloud and at least two trajectory poses required");
     Json::Value report;
+    if(args.count("--config"))report["config_file"]=fs::absolute(args.at("--config")).string();
+    report["config"]=config_io::ToJson(cfg);
+    report["max_step_m"]=cfg.max_step;
+    if(cfg.filter_stationary_posture_ends){
+      surface_cleanup::filterStationaryPostureEnds(input.trajectory,input.raw,input.ground,cfg,report["stationary_posture_filter"]);
+    }
+    if(cfg.trajectory_keyframe_spacing>0.0){
+      surface_cleanup::conditionTrajectory(input.trajectory,cfg,report["trajectory_conditioning"]);
+    }
+    if(args.count("--revisit-cloud")){
+      auto extra_cloud=tgs::readPcd(args.at("--revisit-cloud"));
+      auto extra_traj=tgs::readTrajectory(args.at("--revisit-trajectory"),"keyposes",0);
+      Json::Value rev_report;
+      auto admitted=revisit::FilterRevisitCloud(input.raw,extra_cloud,extra_traj,cfg.sensor_height,rev_report);
+      input.raw.insert(input.raw.end(),admitted.begin(),admitted.end());
+      report["revisit_supplement"]=rev_report;
+    }
     report["input_read_seconds"]=elapsed(mark);
     report["sensor_height_m"]=cfg.sensor_height;
     report["sensor_height_source"]=args.count("--sensor-height-m")?"explicit_metadata_prior":"unchanged_default";
@@ -71,15 +107,28 @@ int main(int argc,char** argv) {
     report["ground_seconds"]=elapsed(mark);report["ground"]=result.diagnostics;
     std::cerr<<"TRAJECTORY_GROUND cells="<<result.model.cells.size()<<" seconds="<<report["ground_seconds"].asDouble()<<'\n';
     if(result.model.cells.empty())throw std::runtime_error("No supported ground produced");
+    if(surface_cleanup::preLabelEnabled(cfg)){
+      mark=Clock::now();
+      surface_cleanup::preLabelCleanup(result.model,result.ground_path,report["surface_cleanup"]);
+      report["surface_cleanup"]["pre_label_seconds"]=elapsed(mark);
+      std::cerr<<"PRE_LABEL_CLEANUP cells="<<result.model.cells.size()<<" seconds="<<report["surface_cleanup"]["pre_label_seconds"].asDouble()<<'\n';
+      if(result.model.cells.empty())throw std::runtime_error("No supported ground remains after surface cleanup");
+    }
     mark=Clock::now();Json::Value labels;
     input.legacy_raw_normals=std::move(result.original_raw_normals);
     trajectory_surface::labelGround(result.model,input,result.authority_path,labels);
     report["label_seconds"]=elapsed(mark);report["labels"]=labels;
     std::cerr<<"INTEGRATED_LABELS seconds="<<report["label_seconds"].asDouble()<<'\n';
     mark=Clock::now();
-    const auto topology=rebuildTopology(result.model,result.ground_path);
+    auto topology=rebuildTopology(result.model,result.ground_path);
     if((!result.model.label_leaves.empty()||!result.model.domains.empty()||!result.model.cell_origins.empty())&&topology.exact_duplicate_cells_merged)
       throw std::runtime_error("Ground modes must be deduplicated before assigning labels or finite domains");
+    if(cfg.prune_disconnected_components||cfg.surface_smooth_passes>0){
+      const auto post_mark=Clock::now();
+      surface_cleanup::postTopologyCleanup(result.model,result.ground_path,topology,report["surface_cleanup"]);
+      report["surface_cleanup"]["post_topology_seconds"]=elapsed(post_mark);
+      std::cerr<<"POST_TOPOLOGY_CLEANUP cells="<<result.model.cells.size()<<" seconds="<<report["surface_cleanup"]["post_topology_seconds"].asDouble()<<'\n';
+    }
     report["topology_seconds"]=elapsed(mark);
     report["smooth_links"]=Json::UInt64(topology.smooth_links);report["step_links"]=Json::UInt64(topology.step_links);
     report["maximum_corner_shift_m"]=topology.maximum_corner_shift;
@@ -150,6 +199,17 @@ int main(int argc,char** argv) {
       }
     }
     if(mesh.triangles.empty())throw std::runtime_error("No supported triangles produced");
+    // Safety guard: if finite-domain clipping dropped all blocked sub-leaves of an obstacle cell,
+    // keep that parent cell conservatively blocked so real obstacles never vanish.
+    if(cfg.refine_obstacle_edges){
+      std::vector<unsigned char> has_blocked(result.model.cells.size(),0);
+      for(size_t i=0;i<mesh.costs.size();++i)
+        if(mesh.costs[i]) has_blocked.at(mesh.owners[i])=1;
+      for(size_t i=0;i<mesh.costs.size();++i){
+        const auto id=mesh.owners[i];
+        if(result.model.cells.at(id).cost && !has_blocked.at(id)) mesh.costs[i]=255;
+      }
+    }
     mesh.cost_status.resize(mesh.costs.size());
     for(size_t i=0;i<mesh.costs.size();++i)mesh.cost_status[i]=mesh.costs[i]?1:0;
     report["mesh_seconds"]=elapsed(mark);

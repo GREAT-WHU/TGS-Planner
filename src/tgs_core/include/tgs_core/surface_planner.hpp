@@ -36,6 +36,15 @@ struct EndpointPlacement {
   double clearance = 0.0;
 };
 
+struct GoalResolution {
+  std::string status = "invalid_endpoint";
+  bool ok = false;
+  Eigen::Vector3d resolved = Eigen::Vector3d::Zero();
+  int cell_id = -1;
+  double dz = 0.0;
+  double clearance = 0.0;
+};
+
 struct PlanDiagnosis {
   std::string status = "point_search_failed";
   bool ok = false;
@@ -94,6 +103,12 @@ class SurfacePlanner {
 
   // Validates a single 3D endpoint for station support and footprint clearance.
   EndpointPlacement CheckEndpoint(const Eigen::Vector3d& p, const PlanningPolicy& policy = {});
+
+  // Resolves a 3D (or 2D with height hint) goal at exact XY onto the nearest valid surface layer
+  // within max_snap_z, rejecting blocked surfaces without silently shifting XY or changing floors.
+  GoalResolution ResolveGoal(const Eigen::Vector3d& query, double max_snap_z = 0.25,
+                             const PlanningPolicy& policy = {},
+                             bool is_2d = false, double hint_z = 0.0);
 
   // Suggests the nearest valid contact point within (max_xy, max_z) satisfying policy.
   bool SuggestContact(const Eigen::Vector3d& query, double max_xy, double max_z,

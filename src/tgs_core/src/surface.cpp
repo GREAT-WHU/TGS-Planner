@@ -232,6 +232,9 @@ Surface Surface::LoadV4Directory(const std::string& dir, const std::string& fram
     if (std::regex_search(text, m, std::regex("\"resolution\"\\s*:\\s*([0-9\\.eE+-]+)"))) {
       s.resolution = std::stod(m[1].str());
     }
+    if (std::regex_search(text, m, std::regex("\"max_step_m\"\\s*:\\s*([0-9\\.eE+-]+)"))) {
+      s.max_step = std::stod(m[1].str());
+    }
   }
 
   const auto v_arr = ReadNpyFile(map_dir / "vertices.npy");

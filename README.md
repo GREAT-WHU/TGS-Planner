@@ -46,11 +46,11 @@ The video shows seven runs at 2× speed. Trials 1, 6 and 7 use data recorded dur
 Trials 2–5 show offline reconstructions. Blue routes show offline plans.
 Open [`docs/index.html`](docs/index.html) locally for playback controls and chapter selection.
 
-[Outdoor samples](examples/real_world/) · [ROS guide](docs/ROS_GUIDE.md) · [SLAM import](docs/SLAM_GUIDE.md) · [Results](docs/RESULTS.md) · [Validation](docs/VALIDATION.md) · [Citation](#citation)
+[Real-world samples](examples/real_world/) · [Standalone `.tgs` viewer](tools/tgs_viewer/) · [Engineering profiles](docs/ENGINEERING.md) · [ROS guide](docs/ROS_GUIDE.md) · [SLAM import](docs/SLAM_GUIDE.md) · [Results](docs/RESULTS.md) · [Validation](docs/VALIDATION.md) · [Citation](#citation)
 
 ## Quick Start
 
-Run the following commands in Bash on Ubuntu. This branch includes ROS 1 Noetic.
+Run the following commands in Bash on Ubuntu. This branch includes ROS 1 Noetic, the standalone `.tgs` viewer, and optional quadruped profiles (see [Engineering setup](docs/ENGINEERING.md)).
 
 ```bash
 git clone --branch ros1 --filter=blob:none https://github.com/DXL-robotlab/TGS-Planner.git
@@ -138,8 +138,9 @@ For an external local planner, see the [SCAN-Planner example](examples/local_pla
 
 </details>
 
-Try the [two outdoor surveys](examples/real_world/) after a standalone or full ROS build.
-This command rebuilds both maps from the bundled point clouds and trajectories, then plans and verifies a stair ascent and a long descent.
+
+Try the [two real-world surveys](examples/real_world/) after a standalone or full ROS build.
+This command rebuilds both maps from the bundled point clouds and trajectories, then plans and verifies an outdoor stair ascent (`stairs_and_ramp`) and a two-floor indoor climb (`indoor_two_floor`).
 
 ```bash
 bash examples/real_world/run.sh
@@ -170,6 +171,7 @@ python3 src/tgs_planner_ros/test/test_navigation_ros1.py /tmp/tgs_demo/stairs.tg
 # Optional
 bash tools/demo_rviz_ros1.sh
 ```
+
 
 </details>
 

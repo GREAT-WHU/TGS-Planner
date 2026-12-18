@@ -386,7 +386,7 @@ RegionalReconstruction repairObservedSurfaceGapsShared(const Cloud& raw,const Cl
   auto& report=result.report[cross_chart?"cross_chart_gap_repair":"observed_gap_repair"];
   report["regions"]=rows;
   report["summed_added_area_m2"]=total;
-  report["uses_queries_or_pct"]=false;
+  report["uses_queries_or_external_maps"]=false;
   report["skipped_numeric_repairs"]=numeric_skips;
   if(!proposal_repairs.empty())report["numeric_proposal_repairs"]=proposal_repairs;
   auto& performance=result.report["upstream_performance"][cross_chart?"cross_chart_gaps":"gaps"];

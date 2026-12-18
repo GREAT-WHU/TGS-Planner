@@ -6,7 +6,7 @@
 #include "local_change_index.hpp"
 #include "deferred_mesh.hpp"
 // Port of measured_floor_discovery{,_v10}, indexed_floor_models and
-// density_observed_domain. Admission uses observations, never queries/PCT maps.
+// density_observed_domain. Admission uses observations, never external query/grid maps.
 #include "mapping_internal.hpp"
 #include "tgs/source_mapping.hpp"
 #include "tgs/triangulation.hpp"

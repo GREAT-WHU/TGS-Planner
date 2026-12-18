@@ -1,11 +1,13 @@
 <launch>
   <!-- Inputs must already share a gravity-aligned map frame. -->
   <arg name="surface_map_file"/>
+  <arg name="profile" default="quadruped"/>
   <arg name="odom_topic" default="/odom"/>
   <arg name="cloud_topic" default="/points"/>
   <arg name="base_height" default="0.48"/>
 
   <include file="$(find tgs_planner_ros)/launch/tgs_planner.launch">
+    <arg name="profile" value="$(arg profile)"/>
     <arg name="surface_map_file" value="$(arg surface_map_file)"/>
     <arg name="odom_topic" value="$(arg odom_topic)"/>
     <arg name="cloud_topic" value="$(arg cloud_topic)"/>

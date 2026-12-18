@@ -258,6 +258,25 @@ int tgs_planner_suggest_contact(TgsPlannerHandle* h, const double query[3],
   }
 }
 
+int tgs_planner_resolve_goal(TgsPlannerHandle* h, const double query[3],
+                             double max_snap_z, const TgsPolicyC* policy,
+                             int32_t is_2d, double hint_z,
+                             double out_xyz[3], char* out_status, size_t status_len) {
+  if (!h || !h->planner || !query || !out_xyz) return -1;
+  try {
+    const auto r = h->planner->ResolveGoal(
+        Eigen::Vector3d(query[0], query[1], query[2]), max_snap_z,
+        ToPolicy(policy), is_2d != 0, hint_z);
+    out_xyz[0] = r.resolved.x();
+    out_xyz[1] = r.resolved.y();
+    out_xyz[2] = r.resolved.z();
+    CopyStr(r.status, out_status, status_len);
+    return r.ok ? 1 : 0;
+  } catch (...) {
+    return -1;
+  }
+}
+
 TgsFusionConfigC tgs_fusion_default_config(void) {
   tgs_core::FusionConfig d;
   TgsFusionConfigC c{};

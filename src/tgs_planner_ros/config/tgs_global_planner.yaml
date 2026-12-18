@@ -1,23 +1,45 @@
-# TGS-Planner Global Surface Planner (Paper Sec. IV-A, Eqs. 9-10)
+# TGS-Planner Global Surface Planner Configuration (Default Profile)
+# Paper Sec. IV-A (Eqs. 9-10). Every algorithm threshold is configured here.
+
 map_frame: map
 robot_frame: base_link
-# Standing base_link height above support surface (calibrated on Unitree Go2 + Mid-360s).
+
+# Robot body height above support surface (m)
 base_height: 0.48
 goal_z_is_base_height: false
-# Paper Sec. V fixed parameters (Go2 narrow-passage fallback preserves Eq. 9-10):
+
+# Footprint clearance & boundary-repulsion policy (Eqs. 9-10)
 robot_radius: 0.30
+allow_radius_fallback: false
 min_fallback_radius: 0.15
 height_tolerance: 0.16
 boundary_range: 0.60
 boundary_weight: 2.0
+max_expansions: 80000
+time_budget_ms: 800.0
 path_densify_step: 0.10
-# Onboard engineering guards:
-max_path_start_offset: 0.35
+
+# Endpoint resolution & safety guards
+lock_goal_xy: true
+use_goal_region_search: false
+goal_region_xy: 0.30
+goal_region_z: 0.16
+max_goal_snap_z: 0.25
 max_goal_snap_offset: 0.45
-max_goal_snap_z: 0.16
+max_path_start_offset: 0.35
+clicked_point_query_tol: 0.35
+
+# TF freshness guard (rejects stale/future TF instead of planning from outdated poses)
 max_robot_tf_age: 0.50
+max_robot_tf_future_skew: 0.20
 robot_tf_wait_timeout: 0.30
+enforce_tf_freshness: true
+
+# Interactive / RViz defaults & visualization
+default_start_z: 0.0
+default_goal_z: 0.0
 prewarm_clearance: true
 publish_surface_markers: true
-contour_step: 0.0  # Set to 0.25 for contours every 25 cm.
-use_goal_region_search: true
+contour_step: 0.0
+marker_z_offset: 0.12
+path_marker_width: 0.07

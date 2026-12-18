@@ -15,7 +15,7 @@ esac
 # CTest 3.16 returns success for an empty test directory.
 cd "$build"
 tests="$(ctest -N)"
-for name in current_cli portable_native_contract synthetic_source_parity; do
+for name in bag_import mapping_guards current_cli portable_native_contract synthetic_source_parity; do
   if ! grep -Eq "Test #[0-9]+: ${name}$" <<<"$tests"; then
     echo "Missing mapper test $name. Rebuild with bash tools/build_mapper.sh." >&2
     exit 1

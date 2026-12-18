@@ -1,5 +1,9 @@
 <launch>
   <arg name="surface_map_file" default=""/>
+  <arg name="profile" default="default" doc="Planner profile: default | quadruped"/>
+  <arg name="planner_config" default="$(find tgs_planner_ros)/config/tgs_global_planner.yaml" if="$(eval arg('profile') == 'default')"/>
+  <arg name="planner_config" default="$(find tgs_planner_ros)/config/tgs_global_planner_quadruped.yaml" if="$(eval arg('profile') != 'default')"/>
+  <arg name="fusion_config" default="$(find tgs_planner_ros)/config/tgs_online_fusion.yaml"/>
   <arg name="map_frame" default="map"/>
   <arg name="robot_frame" default="base_link"/>
   <arg name="base_height" default="0.48"/>
@@ -10,7 +14,7 @@
 
   <!-- 1. Boundary-Aware Multi-Level Global Surface Planner (Paper Sec. V-A) -->
   <node pkg="tgs_planner_ros" type="tgs_global_planner_node" name="tgs_global_planner" output="screen">
-    <rosparam command="load" file="$(find tgs_planner_ros)/config/tgs_global_planner.yaml"/>
+    <rosparam command="load" file="$(arg planner_config)"/>
     <param name="map_file" value="$(arg surface_map_file)"/>
     <param name="map_frame" value="$(arg map_frame)"/>
     <param name="robot_frame" value="$(arg robot_frame)"/>
@@ -20,7 +24,7 @@
 
   <!-- 2. Drift-Resilient Prior-Live Traversability Fusion (Paper Sec. V-B) -->
   <node if="$(arg enable_fusion)" pkg="tgs_planner_ros" type="tgs_online_fusion_node" name="tgs_online_fusion" output="screen">
-    <rosparam command="load" file="$(find tgs_planner_ros)/config/tgs_online_fusion.yaml"/>
+    <rosparam command="load" file="$(arg fusion_config)"/>
     <param name="surface_map_file" value="$(arg surface_map_file)"/>
     <param name="map_frame" value="$(arg map_frame)"/>
     <param name="robot_frame" value="$(arg robot_frame)"/>
