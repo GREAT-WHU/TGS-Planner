@@ -55,28 +55,25 @@
 
       <figure class="trial-film" id="videos">
         <video id="field-trials" controls playsinline preload="metadata" width="1920" height="1080"
-               poster="static/images/tgs-field-trials.jpg" aria-label="Seven Unitree Go2 field trials" aria-describedby="trial-note">
+               poster="static/images/tgs-field-trials.jpg" aria-label="Four Unitree Go2 field trials" aria-describedby="trial-note">
           <source src="static/videos/tgs-field-trials.mp4" type="video/mp4" />
           <a href="static/videos/tgs-field-trials.mp4">Download the field trials video</a>
         </video>
         <figcaption>
-          <strong>Unitree Go2 <span>·</span> 7 trials <span>·</span> 2:38</strong>
+          <strong>Unitree Go2 <span>·</span> 4 trials <span>·</span> 1:40</strong>
           <label for="trial-chapter">Scene</label>
           <select id="trial-chapter" aria-controls="field-trials">
             <option value="0">00:00 &nbsp; Introduction</option>
-            <option value="7.500">00:08 &nbsp; Avoiding a box and climbing stairs</option>
-            <option value="30.783">00:31 &nbsp; Nighttime stair ascent</option>
-            <option value="60.183">01:00 &nbsp; Narrow ramp switchback</option>
-            <option value="77.483">01:17 &nbsp; Sloped path and stone steps</option>
-            <option value="93.600">01:34 &nbsp; Entering the passage</option>
-            <option value="112.350">01:52 &nbsp; Descending past parked cars</option>
-            <option value="131.483">02:11 &nbsp; Covered walkway and steps</option>
+            <option value="7.500">00:08 &nbsp; Box avoidance and stair ascent</option>
+            <option value="30.783">00:31 &nbsp; Daytime stair ascent and ramp descent</option>
+            <option value="54.567">00:55 &nbsp; Descending steps and passing parked cars</option>
+            <option value="73.700">01:14 &nbsp; Stone steps along a covered walkway</option>
           </select>
           <a href="static/videos/tgs-field-trials.mp4" download>Download 1080p ↓</a>
         </figcaption>
       </figure>
-      <p class="trial-note" id="trial-note">Footage plays at 2× speed. Trials 1, 6 and 7 use data recorded during the run.
-        Trials 2–5 show offline reconstructions. Blue routes show offline plans.</p>
+      <p class="trial-note" id="trial-note">Footage plays at 2× speed using onboard video, LiDAR scans, and paths recorded during each run (post-hoc time aligned).
+        White dashed lines show recorded global paths, green lines show local plans, and purple lines show executed trajectories.</p>
 
       <!-- Key Metrics Strip -->
       <div class="metrics-grid">

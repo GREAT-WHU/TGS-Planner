@@ -10,7 +10,7 @@
 \*Corresponding Author: `sunxiao@whu.edu.cn`
 
 [![arXiv](https://img.shields.io/badge/arXiv-2612.26670-b31b1b?style=flat-square)](https://arxiv.org/abs/2612.26670)
-[![Field trials (2:38)](https://img.shields.io/badge/Field%20trials-2%3A38-0d9488?style=flat-square)](#field-trials)
+[![Field trials (1:40)](https://img.shields.io/badge/Field%20trials-1%3A40-0d9488?style=flat-square)](#field-trials)
 [![C++17](https://img.shields.io/badge/C%2B%2B-17-2563eb?style=flat-square)](#quick-start)
 [![ROS 1](https://img.shields.io/badge/ROS%201-Noetic-334155?style=flat-square)](docs/ROS_GUIDE.md)
 [![License](https://img.shields.io/badge/License-BSD--3--Clause-ea580c?style=flat-square)](LICENSE)
@@ -33,18 +33,18 @@ Live LiDAR scans help distinguish mapped steps from new low obstacles and reveal
   <a href="https://github.com/DXL-robotlab/TGS-Planner/raw/refs/heads/ros1/docs/static/videos/tgs-field-trials.mp4">
     <picture>
       <source media="(prefers-reduced-motion: no-preference)" type="image/avif" srcset="docs/static/images/tgs-field-trials.avif">
-      <img src="docs/static/images/tgs-field-trials.jpg" width="100%" alt="Unitree Go2 navigating stairs, ramps and narrow passages in seven field trials. Download the full video.">
+      <img src="docs/static/images/tgs-field-trials.jpg" width="100%" alt="Unitree Go2 navigating stairs, ramps and narrow passages in four field trials with recorded onboard video, LiDAR scans, and paths. Download the full video.">
     </picture>
   </a>
 </p>
 
 <p align="center">
-  <strong>Unitree Go2 · Seven field trials · 2:38</strong> &nbsp;·&nbsp;
+  <strong>Unitree Go2 · Four field trials · 1:40</strong> &nbsp;·&nbsp;
   <a href="https://github.com/DXL-robotlab/TGS-Planner/raw/refs/heads/ros1/docs/static/videos/tgs-field-trials.mp4">Download MP4 (1080p, 60 fps)</a>
 </p>
 
-The video shows seven runs at 2× speed. Trials 1, 6 and 7 use data recorded during the run.
-Trials 2–5 show offline reconstructions. Blue routes show offline plans.
+The video shows four runs at 2× speed using onboard video, LiDAR scans, and paths recorded during each run (post-hoc time aligned).
+White dashed lines show recorded global paths, green lines show local plans, and purple lines show executed trajectories.
 Open [`docs/index.html`](docs/index.html) locally for playback controls and chapter selection.
 
 [Paper (arXiv)](https://arxiv.org/abs/2612.26670) · [Real-world samples](examples/real_world/) · [Standalone `.tgs` viewer](tools/tgs_viewer/) · [Engineering profiles](docs/ENGINEERING.md) · [ROS guide](docs/ROS_GUIDE.md) · [SLAM import](docs/SLAM_GUIDE.md) · [Results](docs/RESULTS.md) · [Validation](docs/VALIDATION.md) · [Citation](#citation)
