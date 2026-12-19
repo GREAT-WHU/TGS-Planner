@@ -11,10 +11,10 @@
     --panel-border: rgba(148, 178, 206, 0.16);
     --text: #e2ecf5;
     --muted: #8ea2b5;
-    --accent: #38b89a;
-    --accent-dim: rgba(56, 184, 154, 0.16);
-    --obs: #d97736;
-    --manual: #e04852;
+    --accent: #38a9e8;
+    --accent-dim: rgba(56, 169, 232, 0.16);
+    --obs: #f25b55;
+    --manual: #d92659;
     --warn: #eab308;
     --btn: rgba(255, 255, 255, 0.055);
     --btn-hover: rgba(255, 255, 255, 0.11);
@@ -50,10 +50,10 @@
     font-family: var(--font); white-space: nowrap;
   }
   button:hover { background: var(--btn-hover); border-color: rgba(148, 178, 206, 0.32); }
-  button.active { background: var(--accent-dim); border-color: var(--accent); color: #7ef2d6; }
-  button.danger { border-color: rgba(224, 72, 82, 0.45); color: #ff8c94; }
-  button.danger.active { background: rgba(224, 72, 82, 0.22); border-color: var(--manual); }
-  button.primary { background: rgba(56, 184, 154, 0.22); border-color: var(--accent); color: #9bf7e0; font-weight: 600; }
+  button.active { background: var(--accent-dim); border-color: var(--accent); color: #8ad4ff; }
+  button.danger { border-color: rgba(242, 91, 85, 0.45); color: #ff9490; }
+  button.danger.active { background: rgba(242, 91, 85, 0.22); border-color: var(--manual); }
+  button.primary { background: rgba(56, 169, 232, 0.22); border-color: var(--accent); color: #a6deff; font-weight: 600; }
   button:disabled { opacity: 0.4; cursor: not-allowed; }
 
   /* Left side panel */
@@ -207,11 +207,11 @@
     <!-- Display -->
     <div>
       <div class="sec-title"><span>显示图层</span></div>
-      <label class="check-row"><input id="chkWalk" type="checkbox" checked /><span class="swatch" style="background:var(--accent)"></span>可通行面（单色哑光）</label>
+      <label class="check-row"><input id="chkWalk" type="checkbox" checked /><span class="swatch" style="background:var(--accent)"></span>可通行面</label>
       <label class="check-row"><input id="chkObs" type="checkbox" checked /><span class="swatch" style="background:var(--obs)"></span>扫描阻挡面</label>
       <label class="check-row"><input id="chkManual" type="checkbox" checked /><span class="swatch" style="background:var(--manual)"></span>手动禁行面</label>
       <label class="check-row"><input id="chkGrid" type="checkbox" checked /><span class="swatch" style="background:#33485c"></span>参考地面网格</label>
-      <label class="check-row"><input id="chkTraj" type="checkbox" checked /><span class="swatch" style="background:#38bdf8"></span>叠加轨迹 (<span id="lblTrajCnt">0</span> 点)</label>
+      <label class="check-row"><input id="chkTraj" type="checkbox" checked /><span class="swatch" style="background:#e866ff"></span>叠加轨迹 (<span id="lblTrajCnt">0</span> 点)</label>
       <label class="check-row"><input id="chkRoute" type="checkbox" checked /><span class="swatch" style="background:#facc15"></span>规划路径 (<span id="lblRouteCnt">0</span> 点)</label>
       <div class="btn-row" style="margin-top:6px">
         <button id="btnClearOverlays" style="font-size:11.5px">清空轨迹/路径</button>
@@ -660,7 +660,7 @@
     return p;
   }
 
-  // Smooth matte monochrome TGS surface shader with GPU Z-slice clipping
+  // Smooth silky two-color TGS surface shader with GPU Z-slice clipping
   const meshProg = createProgram(
     `#version 300 es
     precision highp float;
@@ -672,10 +672,12 @@
     out vec3 vNorm;
     out float vKind;
     void main() {
+      vec3 p = aPos;
+      if (aKind > 0.5) p.z += 0.004;
       vPos = aPos;
       vNorm = aNorm;
       vKind = aKind;
-      gl_Position = uVP * vec4(aPos, 1.0);
+      gl_Position = uVP * vec4(p, 1.0);
     }`,
     `#version 300 es
     precision highp float;
@@ -683,6 +685,7 @@
     in vec3 vNorm;
     in float vKind;
     uniform vec2 uZRange;
+    uniform vec2 uZBounds;
     uniform vec3 uShowKinds;
     out vec4 fragColor;
     void main() {
@@ -694,21 +697,29 @@
 
       vec3 n = normalize(vNorm);
       if (!gl_FrontFacing) n = -n;
-      // Soft matte studio lighting: hemisphere + key + rim fill
-      vec3 keyDir = normalize(vec3(0.45, -0.55, 0.82));
-      vec3 fillDir = normalize(vec3(-0.6, 0.5, 0.45));
-      float diffKey = max(dot(n, keyDir), 0.0);
-      float diffFill = max(dot(n, fillDir), 0.0);
-      float hemi = 0.5 + 0.5 * n.z;
-      float light = 0.44 + 0.24 * hemi + 0.34 * diffKey + 0.14 * diffFill;
+      float span = max(0.05, uZBounds.y - uZBounds.x);
+      float h = clamp((vPos.z - uZBounds.x) / span, 0.0, 1.0);
+
+      // Ultra-soft omnidirectional wrap shading (no harsh directional bump shadows)
+      float up = clamp(abs(n.z), 0.0, 1.0);
+      vec3 L = normalize(vec3(0.32, -0.42, 0.85));
+      float softDir = dot(n, L) * 0.5 + 0.5;
+      float shade = mix(0.84, 1.0, 0.55 * up + 0.45 * softDir);
 
       vec3 base;
-      if (k == 0) base = vec3(0.220, 0.722, 0.604);      // monochrome matte teal (#38b89a)
-      else if (k == 1) base = vec3(0.851, 0.467, 0.212); // scanned obstacle orange (#d97736)
-      else base = vec3(0.878, 0.282, 0.322);             // manual no-go crimson (#e04852)
+      if (k == 0) {
+        // Luminous sky-azure walkable surface with subtle height depth
+        base = mix(vec3(0.180, 0.596, 0.859), vec3(0.322, 0.741, 0.961), h);
+      } else if (k == 1) {
+        // Crisp coral-red scanned obstacle (#f25b55)
+        base = vec3(0.949, 0.357, 0.333);
+      } else {
+        // Distinct crimson manual no-go zone (#d92659)
+        base = vec3(0.851, 0.149, 0.349);
+      }
 
-      vec3 col = clamp(base * light, 0.0, 1.0);
-      fragColor = vec4(col, 1.0);
+      vec3 col = clamp(base * shade, 0.0, 1.0);
+      fragColor = vec4(col, 0.94);
     }`
   );
 
@@ -813,22 +824,120 @@
   }
   buildGrid(null);
 
+  // Display-only spatial bilateral Z-smoothing: melts cell-level LiDAR bumps into a smooth
+  // sheet while keeping stacked floors (> 24 cm apart) separate. Source doc.vertices stays exact.
+  function smoothDisplayVertices(verts, nv, passes = 4) {
+    const out = new Float32Array(nv * 3);
+    for (let i = 0; i < nv * 3; i++) out[i] = verts[i];
+    if (nv < 8) return out;
+
+    const invCell = 1 / 0.18;
+    const gx = new Int32Array(nv);
+    const gy = new Int32Array(nv);
+    for (let i = 0; i < nv; i++) {
+      gx[i] = Math.floor(out[i * 3] * invCell);
+      gy[i] = Math.floor(out[i * 3 + 1] * invCell);
+    }
+
+    let size = 1024;
+    while (size < nv * 2) size <<= 1;
+    const mask = size - 1;
+    const slotX = new Int32Array(size);
+    const slotY = new Int32Array(size);
+    const used = new Uint8Array(size);
+    const head = new Int32Array(size).fill(-1);
+    const next = new Int32Array(nv).fill(-1);
+
+    const hashSlot = (cx, cy) => ((Math.imul(cx, 73856093) ^ Math.imul(cy, 19349663)) >>> 0) & mask;
+    for (let i = 0; i < nv; i++) {
+      const cx = gx[i], cy = gy[i];
+      let s = hashSlot(cx, cy);
+      while (used[s] && (slotX[s] !== cx || slotY[s] !== cy)) s = (s + 1) & mask;
+      if (!used[s]) { used[s] = 1; slotX[s] = cx; slotY[s] = cy; }
+      next[i] = head[s];
+      head[s] = i;
+    }
+
+    const zCur = new Float32Array(nv);
+    const zNext = new Float32Array(nv);
+    for (let i = 0; i < nv; i++) zCur[i] = out[i * 3 + 2];
+
+    const r2Max = 0.24 * 0.24;
+    const inv2SigmaXY = 1 / (2 * 0.12 * 0.12);
+    const maxDz = 0.24;
+    const inv2SigmaZ = 1 / (2 * 0.11 * 0.11);
+
+    for (let p = 0; p < passes; p++) {
+      for (let i = 0; i < nv; i++) {
+        const xi = out[i * 3], yi = out[i * 3 + 1], zi = zCur[i];
+        const cx0 = gx[i], cy0 = gy[i];
+        let sumW = 0.65, sumZ = zi * 0.65;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const cx = cx0 + dx, cy = cy0 + dy;
+            let s = hashSlot(cx, cy);
+            while (used[s] && (slotX[s] !== cx || slotY[s] !== cy)) s = (s + 1) & mask;
+            if (!used[s]) continue;
+            let visited = 0;
+            for (let j = head[s]; j !== -1 && visited < 24; j = next[j], visited++) {
+              const dz = zCur[j] - zi;
+              if (dz > maxDz || dz < -maxDz) continue;
+              const ddx = out[j * 3] - xi, ddy = out[j * 3 + 1] - yi;
+              const d2 = ddx * ddx + ddy * ddy;
+              if (d2 > r2Max) continue;
+              const w = Math.exp(-d2 * inv2SigmaXY - dz * dz * inv2SigmaZ);
+              sumW += w;
+              sumZ += zCur[j] * w;
+            }
+          }
+        }
+        zNext[i] = sumZ / sumW;
+      }
+      zCur.set(zNext);
+    }
+
+    for (let i = 0; i < nv; i++) out[i * 3 + 2] = zCur[i];
+    return out;
+  }
+
   function uploadMesh(doc) {
-    const nf = doc.nf;
+    const nf = doc.nf, nv = doc.nv;
     meshVertCount = nf * 3;
     const pos = new Float32Array(meshVertCount * 3);
     const norm = new Float32Array(meshVertCount * 3);
     const kinds = new Float32Array(meshVertCount);
-    const verts = doc.vertices, faces = doc.faces, flags = doc.flags, fNorms = doc.normals;
+    const faces = doc.faces, flags = doc.flags;
+
+    // Smooth vertices for display only and compute smooth per-vertex normals
+    const smoothV = smoothDisplayVertices(doc.vertices, nv, 4);
+    const vNorms = new Float32Array(nv * 3);
+    for (let i = 0; i < nf; i++) {
+      const a = faces[i * 4], b = faces[i * 4 + 1], c = faces[i * 4 + 2];
+      const ax = smoothV[a * 3], ay = smoothV[a * 3 + 1], az = smoothV[a * 3 + 2];
+      const bx = smoothV[b * 3], by = smoothV[b * 3 + 1], bz = smoothV[b * 3 + 2];
+      const cx = smoothV[c * 3], cy = smoothV[c * 3 + 1], cz = smoothV[c * 3 + 2];
+      const ux = bx - ax, uy = by - ay, uz = bz - az;
+      const vx = cx - ax, vy = cy - ay, vz = cz - az;
+      let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      if (nz < 0) { nx = -nx; ny = -ny; nz = -nz; }
+      vNorms[a * 3] += nx; vNorms[a * 3 + 1] += ny; vNorms[a * 3 + 2] += nz;
+      vNorms[b * 3] += nx; vNorms[b * 3 + 1] += ny; vNorms[b * 3 + 2] += nz;
+      vNorms[c * 3] += nx; vNorms[c * 3 + 1] += ny; vNorms[c * 3 + 2] += nz;
+    }
+    for (let i = 0; i < nv; i++) {
+      const o = i * 3;
+      const l = Math.hypot(vNorms[o], vNorms[o + 1], vNorms[o + 2]);
+      if (l > 1e-8) { vNorms[o] /= l; vNorms[o + 1] /= l; vNorms[o + 2] /= l; }
+      else { vNorms[o] = 0; vNorms[o + 1] = 0; vNorms[o + 2] = 1; }
+    }
 
     for (let i = 0; i < nf; i++) {
       const k = faceKind(flags, i);
-      const nx = fNorms[i * 3], ny = fNorms[i * 3 + 1], nz = fNorms[i * 3 + 2];
       for (let v = 0; v < 3; v++) {
         const vi = faces[i * 4 + v] * 3;
         const o = (i * 3 + v) * 3;
-        pos[o] = verts[vi]; pos[o + 1] = verts[vi + 1]; pos[o + 2] = verts[vi + 2];
-        norm[o] = nx; norm[o + 1] = ny; norm[o + 2] = nz;
+        pos[o] = smoothV[vi]; pos[o + 1] = smoothV[vi + 1]; pos[o + 2] = smoothV[vi + 2];
+        norm[o] = vNorms[vi]; norm[o + 1] = vNorms[vi + 1]; norm[o + 2] = vNorms[vi + 2];
         kinds[i * 3 + v] = k;
       }
     }
@@ -1510,10 +1619,11 @@
     }
 
     // 2. TGS Surface Mesh
-    if (meshVertCount > 0) {
+    if (meshVertCount > 0 && state.doc) {
       gl.useProgram(meshProg);
       gl.uniformMatrix4fv(gl.getUniformLocation(meshProg, 'uVP'), false, state.vp);
       gl.uniform2f(gl.getUniformLocation(meshProg, 'uZRange'), state.zMin, state.zMax);
+      gl.uniform2f(gl.getUniformLocation(meshProg, 'uZBounds'), state.doc.bounds.minZ, state.doc.bounds.maxZ);
       gl.uniform3f(gl.getUniformLocation(meshProg, 'uShowKinds'), state.showWalk ? 1 : 0, state.showObs ? 1 : 0, state.showManual ? 1 : 0);
       gl.bindVertexArray(meshVao);
       gl.drawArrays(gl.TRIANGLES, 0, meshVertCount);
@@ -1523,7 +1633,7 @@
     // 3. Trajectory overlay
     if (state.showTraj && state.trajPts.length >= 2) {
       const line = [];
-      for (const p of state.trajPts) line.push(p[0], p[1], p[2] + 0.03, 0.22, 0.74, 0.97, 0.92);
+      for (const p of state.trajPts) line.push(p[0], p[1], p[2] + 0.03, 0.91, 0.40, 1.0, 0.95);
       drawDynamicLines(line, gl.LINE_STRIP);
     }
 
