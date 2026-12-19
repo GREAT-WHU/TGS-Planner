@@ -1,7 +1,9 @@
 cff-version: 1.2.0
 title: "TGS-Planner: Trajectory-Guided Surface Mapping and Planning for Ground Robot Navigation in Multi-Level Environments"
-message: "If you use TGS-Planner in your research, please cite this software."
+message: "If you use TGS-Planner in your research, please cite the paper below."
 type: software
+repository-code: "https://github.com/DXL-robotlab/TGS-Planner"
+url: "https://arxiv.org/abs/2612.26670"
 authors:
   - family-names: Li
     given-names: Xin
@@ -27,3 +29,25 @@ keywords:
   - legged robots
   - quadruped navigation
   - LiDAR mapping
+preferred-citation:
+  type: article
+  title: "TGS-Planner: Trajectory-Guided Surface Mapping and Planning for Ground Robot Navigation in Multi-Level Environments"
+  authors:
+    - family-names: Li
+      given-names: Xin
+    - family-names: Deng
+      given-names: Xinlian
+    - family-names: Li
+      given-names: Xingxing
+    - family-names: Sun
+      given-names: Xiao
+    - family-names: Zhou
+      given-names: Yuxuan
+  year: 2026
+  month: 12
+  doi: "10.48550/arXiv.2612.26670"
+  url: "https://arxiv.org/abs/2612.26670"
+  identifiers:
+    - type: other
+      value: "arXiv:2612.26670"
+      description: "arXiv preprint (cs.RO)"
