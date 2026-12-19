@@ -9,6 +9,7 @@
 *School of Geodesy and Geomatics, Wuhan University, Wuhan 430070, China*  
 \*Corresponding Author: `sunxiao@whu.edu.cn`
 
+[![arXiv](https://img.shields.io/badge/arXiv-2612.26670-b31b1b?style=flat-square)](https://arxiv.org/abs/2612.26670)
 [![Field trials (2:38)](https://img.shields.io/badge/Field%20trials-2%3A38-0d9488?style=flat-square)](#field-trials)
 [![C++17](https://img.shields.io/badge/C%2B%2B-17-2563eb?style=flat-square)](#quick-start)
 [![ROS 1](https://img.shields.io/badge/ROS%201-Noetic-334155?style=flat-square)](docs/ROS_GUIDE.md)
@@ -46,7 +47,7 @@ The video shows seven runs at 2× speed. Trials 1, 6 and 7 use data recorded dur
 Trials 2–5 show offline reconstructions. Blue routes show offline plans.
 Open [`docs/index.html`](docs/index.html) locally for playback controls and chapter selection.
 
-[Real-world samples](examples/real_world/) · [Standalone `.tgs` viewer](tools/tgs_viewer/) · [Engineering profiles](docs/ENGINEERING.md) · [ROS guide](docs/ROS_GUIDE.md) · [SLAM import](docs/SLAM_GUIDE.md) · [Results](docs/RESULTS.md) · [Validation](docs/VALIDATION.md) · [Citation](#citation)
+[Paper (arXiv)](https://arxiv.org/abs/2612.26670) · [Real-world samples](examples/real_world/) · [Standalone `.tgs` viewer](tools/tgs_viewer/) · [Engineering profiles](docs/ENGINEERING.md) · [ROS guide](docs/ROS_GUIDE.md) · [SLAM import](docs/SLAM_GUIDE.md) · [Results](docs/RESULTS.md) · [Validation](docs/VALIDATION.md) · [Citation](#citation)
 
 ## Quick Start
 
@@ -177,15 +178,21 @@ bash tools/demo_rviz_ros1.sh
 
 ## Citation
 
-<details>
+Preprint: [arXiv:2612.26670](https://arxiv.org/abs/2612.26670) · [PDF](https://arxiv.org/pdf/2612.26670) · DOI: [`10.48550/arXiv.2612.26670`](https://doi.org/10.48550/arXiv.2612.26670)
+
+<details open>
 <summary><strong>BibTeX</strong></summary>
 
 ```bibtex
 @misc{li2026tgsplanner,
-  author = {Li, Xin and Deng, Xinlian and Li, Xingxing and Sun, Xiao and Zhou, Yuxuan},
-  title  = {TGS-Planner: Trajectory-Guided Surface Mapping and Planning for Ground Robot Navigation in Multi-Level Environments},
-  year   = {2026},
-  note   = {Open-source software; manuscript in preparation}
+  author        = {Li, Xin and Deng, Xinlian and Li, Xingxing and Sun, Xiao and Zhou, Yuxuan},
+  title         = {TGS-Planner: Trajectory-Guided Surface Mapping and Planning for Ground Robot Navigation in Multi-Level Environments},
+  year          = {2026},
+  eprint        = {2612.26670},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.RO},
+  doi           = {10.48550/arXiv.2612.26670},
+  url           = {https://arxiv.org/abs/2612.26670}
 }
 ```
 
