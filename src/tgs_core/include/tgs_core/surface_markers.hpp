@@ -34,17 +34,18 @@ MarkerArray MakeSurfaceMarkers(const Surface& surface, const std::string& frame,
   };
 
   auto traversable = make_marker(0, "tgs_traversable", Marker::TRIANGLE_LIST);
-  // Match the solid teal (#29AD97) in the field demo at every elevation.
-  traversable.color.r = 41.0f / 255.0f;
-  traversable.color.g = 173.0f / 255.0f;
-  traversable.color.b = 151.0f / 255.0f;
+  // Smooth sky-azure (#35A7E8) matching the standalone viewer and RoveViz.
+  traversable.color.r = 53.0f / 255.0f;
+  traversable.color.g = 167.0f / 255.0f;
+  traversable.color.b = 232.0f / 255.0f;
   traversable.color.a = 1.0f;
 
   auto blocked = make_marker(1, "tgs_blocked", Marker::TRIANGLE_LIST);
-  blocked.color.r = 0.92f;
-  blocked.color.g = 0.36f;
-  blocked.color.b = 0.14f;
-  blocked.color.a = 0.72f;
+  // High-contrast coral-red (#F25B55) for blocked cells.
+  blocked.color.r = 242.0f / 255.0f;
+  blocked.color.g = 91.0f / 255.0f;
+  blocked.color.b = 85.0f / 255.0f;
+  blocked.color.a = 0.90f;
 
   auto contours = make_marker(2, "tgs_contours", Marker::LINE_LIST);
   contours.color.r = 0.95f;
@@ -100,7 +101,11 @@ MarkerArray MakeSurfaceMarkers(const Surface& surface, const std::string& frame,
     traversable.colors.assign(traversable.points.size(), traversable.color);
     result.markers.push_back(std::move(traversable));
   }
-  if (!blocked.points.empty()) result.markers.push_back(std::move(blocked));
+  if (!blocked.points.empty()) {
+    // Explicit vertex colors keep blocked cells evenly lit in RViz too.
+    blocked.colors.assign(blocked.points.size(), blocked.color);
+    result.markers.push_back(std::move(blocked));
+  }
   if (!contours.points.empty()) result.markers.push_back(std::move(contours));
   return result;
 }
