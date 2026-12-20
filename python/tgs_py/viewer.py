@@ -3,8 +3,13 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import os
+import shutil
+import struct
 import threading
+import time
 import webbrowser
+import zlib
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -14,12 +19,24 @@ from urllib.parse import urlparse
 import numpy as np
 
 
-def _find_viewer_html() -> Path:
+def _find_viewer_dir() -> Path:
     root = Path(__file__).resolve().parents[2]
-    cand = root / "tools" / "tgs_viewer" / "index.html"
-    if cand.is_file():
+    cand = root / "tools" / "tgs_viewer"
+    if (cand / "index.html").is_file():
         return cand
-    raise FileNotFoundError(f"Standalone TGS viewer HTML not found at {cand}")
+    raise FileNotFoundError(f"Standalone TGS viewer directory not found at {cand}")
+
+
+def _validate_tgs_payload(data: bytes) -> None:
+    if len(data) < 80 or data[:8] != b"TGSSURF\x01":
+        raise ValueError("Invalid TGSSURF v1 header")
+    comp_len, stored_crc = struct.unpack_from("<II", data, 72)
+    if 80 + comp_len != len(data):
+        raise ValueError("Compressed payload length mismatch")
+    crc = zlib.crc32(data[:76], 0)
+    crc = zlib.crc32(data[80:], crc) & 0xFFFFFFFF
+    if crc != stored_crc:
+        raise ValueError("CRC32 checksum mismatch")
 
 
 def serve_viewer(
@@ -31,8 +48,10 @@ def serve_viewer(
     port: int = 8765,
     open_browser: bool = True,
 ) -> int:
-    html_path = _find_viewer_html()
-    html_bytes = html_path.read_bytes()
+    viewer_dir = _find_viewer_dir()
+    html_bytes = (viewer_dir / "index.html").read_bytes()
+    editor_path = viewer_dir / "map_editor.html"
+    editor_bytes = editor_path.read_bytes() if editor_path.is_file() else b""
 
     map_file = Path(map_path).resolve() if map_path else None
     if map_file is not None and not map_file.is_file():
@@ -76,12 +95,16 @@ def serve_viewer(
             if path in ("/", "/index.html"):
                 self._send(HTTPStatus.OK, "text/html; charset=utf-8", html_bytes)
                 return
+            if path in ("/map_editor.html", "/editor") and editor_bytes:
+                self._send(HTTPStatus.OK, "text/html; charset=utf-8", editor_bytes)
+                return
             if path == "/api/meta":
                 self._send_json(HTTPStatus.OK, {
                     "map_name": map_file.name if map_file else None,
                     "has_trajectory": traj_file is not None,
                     "has_route": route_file is not None,
                     "planner": planner is not None,
+                    "can_save": map_file is not None,
                 })
                 return
             if path == "/api/map.tgs" and map_file is not None:
@@ -96,7 +119,40 @@ def serve_viewer(
             self._send(HTTPStatus.NOT_FOUND, "text/plain; charset=utf-8", b"Not Found")
 
         def do_POST(self):
+            nonlocal planner
             path = urlparse(self.path).path
+            if path == "/api/save_map":
+                if map_file is None:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "No target map bound to server"})
+                    return
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                    if length < 80 or length > 64 * 1024 * 1024:
+                        raise ValueError("Invalid map file size")
+                    body = self.rfile.read(length)
+                    _validate_tgs_payload(body)
+                    stamp = time.strftime("%Y%m%d_%H%M%S")
+                    backup_dir = map_file.parent / ".editor-backups" / stamp
+                    backup_dir.mkdir(parents=True, exist_ok=True)
+                    backup_file = backup_dir / map_file.name
+                    shutil.copy2(map_file, backup_file)
+                    tmp_file = map_file.with_suffix(map_file.suffix + f".tmp.{os.getpid()}")
+                    tmp_file.write_bytes(body)
+                    tmp_file.replace(map_file)
+                    if planner is not None:
+                        try:
+                            from .core import TgsPlanner
+                            with planner_lock:
+                                planner = TgsPlanner(str(map_file), prewarm=True)
+                        except Exception:
+                            pass
+                    self._send_json(HTTPStatus.OK, {
+                        "ok": True,
+                        "backup": str(backup_file.relative_to(map_file.parent)),
+                    })
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                return
             if path != "/api/plan":
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not Found"})
                 return

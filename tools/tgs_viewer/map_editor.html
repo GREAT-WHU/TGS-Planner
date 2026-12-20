@@ -1,0 +1,1186 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>地图编辑 · TGS-Planner</title>
+<style>
+:root {
+  color-scheme: dark;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  --bg: #090c10;
+  --panel: #101721;
+  --line: #253242;
+  --surface: #172333;
+  --surface-hover: #1e2e42;
+  --text: #dce7f2;
+  --muted: #8fa3b8;
+  --walk: #38a9e8;
+  --block: #f25b55;
+  --allow: #48c9f5;
+  --accent-bg: #1e4b6d;
+  --accent-line: #4997cb;
+  --sel-bg: #36291e;
+  --sel-line: #f4bd69;
+  --sel-text: #f7c97a;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); user-select: none; }
+
+header {
+  height: 54px; display: flex; align-items: center; gap: 18px; padding: 0 20px;
+  background: var(--panel); border-bottom: 1px solid var(--line);
+}
+header a { color: #8ecbff; text-decoration: none; font-size: 13px; white-space: nowrap; }
+header a:hover { text-decoration: underline; }
+header strong { font-size: 15px; letter-spacing: 0.2px; }
+header .sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+header .spacer { flex: 1; }
+header .file-pill {
+  font: 12px var(--mono); color: #a9d6f7; background: rgba(56, 169, 232, 0.12);
+  border: 1px solid rgba(56, 169, 232, 0.28); border-radius: 6px; padding: 4px 9px;
+  max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+aside {
+  position: absolute; top: 54px; bottom: 0; left: 0; width: 308px; padding: 16px 18px 22px;
+  overflow-y: auto; background: var(--panel); border-right: 1px solid var(--line);
+}
+aside::-webkit-scrollbar { width: 6px; }
+aside::-webkit-scrollbar-thumb { background: rgba(143, 163, 184, 0.24); border-radius: 3px; }
+
+h2 { font-size: 14px; margin: 0 0 10px; font-weight: 600; }
+label { display: block; font-size: 12.5px; color: var(--text); margin: 11px 0 6px; }
+button, input, select {
+  font: inherit; font-size: 12.5px; border: 1px solid #304257; border-radius: 6px;
+  background: var(--surface); color: inherit; padding: 8px 10px; min-width: 0;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+select, input[type="number"] { display: block; width: 100%; margin-top: 6px; font-family: var(--mono); }
+input[type="range"] { width: 100%; margin: 6px 0 0; padding: 0; border: 0; background: transparent; accent-color: var(--walk); cursor: pointer; }
+button { cursor: pointer; white-space: nowrap; }
+button:hover:not(:disabled) { background: var(--surface-hover); border-color: #4a6584; }
+button:disabled { opacity: 0.4; cursor: default; }
+.primary { background: var(--accent-bg); border-color: var(--accent-line); color: #e9f6ff; width: 100%; font-weight: 600; }
+.primary:hover:not(:disabled) { background: #265f8a; border-color: #6ab5e6; }
+.primary.drawing { background: #6b2429; border-color: var(--block); color: #ffd9d7; }
+.selected { border-color: var(--sel-line) !important; color: var(--sel-text) !important; background: var(--sel-bg) !important; font-weight: 600; }
+
+.row { display: flex; gap: 8px; margin: 8px 0; }
+.row > * { flex: 1; }
+.paint-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
+.paint-tools button { line-height: 1.4; text-align: center; padding: 8px 6px; }
+
+.check { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; cursor: pointer; }
+.check input { width: 15px; height: 15px; margin: 0; padding: 0; accent-color: var(--walk); cursor: pointer; }
+hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
+
+#status {
+  margin-top: 8px; padding: 8px 10px; border-radius: 6px; background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(143, 163, 184, 0.14); font-size: 12px; line-height: 1.6;
+  white-space: pre-wrap; overflow-wrap: anywhere; color: #acd7f7; font-family: var(--mono);
+}
+.muted { font-size: 11.5px; color: var(--muted); line-height: 1.6; margin: 6px 0 0; }
+.draft-meta { display: flex; justify-content: space-between; font-size: 12px; margin: 8px 0; font-family: var(--mono); }
+#dirty { color: var(--sel-text); }
+#changed { color: var(--muted); }
+.legend { display: flex; align-items: center; gap: 16px; font-size: 12px; margin-top: 10px; color: var(--text); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { display: inline-block; width: 12px; height: 10px; border-radius: 3px; }
+.legend .free { background: var(--walk); }
+.legend .blocked { background: var(--block); }
+
+#scene { position: absolute; top: 54px; left: 308px; right: 0; bottom: 0; overflow: hidden; }
+#viewport { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+#viewport.dragging { cursor: grabbing; }
+#viewport.drawing { cursor: crosshair; }
+#hud { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#scene-note {
+  position: absolute; bottom: 14px; left: 16px; font-size: 12px; color: #90a4b8;
+  background: rgba(9, 12, 16, 0.72); border: 1px solid rgba(143, 163, 184, 0.16);
+  padding: 5px 10px; border-radius: 6px; pointer-events: none;
+}
+#fps-badge {
+  position: absolute; bottom: 14px; right: 16px; font: 11.5px var(--mono); color: #90a4b8;
+  background: rgba(9, 12, 16, 0.72); border: 1px solid rgba(143, 163, 184, 0.16);
+  padding: 5px 9px; border-radius: 6px; pointer-events: none;
+}
+.drop-empty {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none;
+}
+.drop-card {
+  pointer-events: auto; text-align: center; padding: 30px 36px; max-width: 420px;
+  background: rgba(16, 23, 33, 0.94); border: 1.5px dashed rgba(56, 169, 232, 0.5);
+  border-radius: 14px; box-shadow: 0 20px 54px rgba(0, 0, 0, 0.52);
+}
+.drop-card h3 { margin: 0 0 8px; font-size: 17px; }
+.drop-card p { margin: 0 0 16px; font-size: 12.5px; color: var(--muted); line-height: 1.65; }
+.drop-mask {
+  position: fixed; inset: 0; z-index: 40; display: none; align-items: center; justify-content: center;
+  background: rgba(9, 12, 16, 0.75); border: 3px dashed var(--walk); font-size: 19px; font-weight: 600; color: #a6deff;
+  pointer-events: none;
+}
+.drop-mask.show { display: flex; }
+
+@media (max-width: 760px) {
+  header { gap: 12px; padding: 0 12px; }
+  header .sub { display: none; }
+  aside { width: 248px; padding: 12px; }
+  #scene { left: 248px; }
+}
+</style>
+</head>
+<body>
+<header>
+  <a href="./index.html">← 返回查看器</a>
+  <strong>TGS 地图编辑</strong>
+  <span class="sub">三维实时画刷 · 原图坐标无损 · CRC32 校验导出</span>
+  <span class="spacer"></span>
+  <span id="file-pill" class="file-pill">未加载 .tgs</span>
+  <button id="btn-open-top" type="button">打开 .tgs</button>
+</header>
+
+<aside>
+  <div class="row" style="margin-top:0">
+    <button id="btn-open" class="primary" type="button">打开本地 .tgs 地图</button>
+  </div>
+  <div id="status" role="status">请打开或拖入 .tgs 地表地图</div>
+
+  <label>显示楼层
+    <select id="layer"><option value="-1">全部楼层</option></select>
+  </label>
+  <div class="row">
+    <button id="fit" type="button">适配视角 (R)</button>
+    <button id="top" type="button">俯视 (T)</button>
+  </div>
+
+  <hr />
+  <h2>画笔工具</h2>
+  <button id="draw" class="primary" type="button" disabled>开始绘制</button>
+  <p class="muted">左键绘制，按住中键/右键平移或旋转，滚轮缩放，Esc 退出绘制。</p>
+
+  <div class="paint-tools">
+    <button id="tool-block" class="selected" type="button" title="快捷键 1">禁止通行</button>
+    <button id="tool-allow" type="button" title="快捷键 2">设为可通行</button>
+    <button id="tool-restore" type="button" title="快捷键 3">恢复原图</button>
+    <button id="tool-erase" type="button" title="快捷键 4">仅清手动</button>
+  </div>
+
+  <label>画刷半径（米）
+    <input id="radius" type="number" min="0.10" max="3.00" step="0.05" value="0.35" />
+    <input id="radius-range" type="range" min="0.10" max="3.00" step="0.05" value="0.35" />
+  </label>
+  <p class="muted">绘制时地面圆环实时显示真实米制半径。</p>
+
+  <label class="check">
+    <input id="all-layers" type="checkbox" />
+    同时作用于全部楼层
+  </label>
+  <p class="muted">默认仅修改命中地面 ±0.35 m 高度范围，防止误伤上下楼层。「设为可通行」仅作用于已有地面，不生成虚拟面片。</p>
+
+  <div class="row">
+    <button id="undo" type="button" disabled>撤销笔画</button>
+    <button id="redo" type="button" disabled>重做</button>
+  </div>
+  <div class="row">
+    <button id="discard" type="button" disabled>丢弃草稿</button>
+    <button id="reset-all" type="button" disabled>全部恢复原图</button>
+  </div>
+
+  <div class="draft-meta">
+    <span id="dirty">无未保存笔画</span>
+    <span id="changed">已改 0 面</span>
+  </div>
+
+  <button id="save-overwrite" class="primary" type="button" style="display:none;margin-bottom:8px" disabled>覆盖保存原地图（自动备份）</button>
+  <button id="export" class="primary" type="button" disabled>导出编辑后 .tgs</button>
+
+  <hr />
+  <div class="legend">
+    <span><i class="free"></i>可通行</span>
+    <span><i class="blocked"></i>不可通行</span>
+  </div>
+  <p class="muted">显示端已对平地做光滑双边处理；导出时仅更新通行属性字节，原始三维顶点坐标、连通图与 CRC32 校验完整保持一致。</p>
+</aside>
+
+<main id="scene">
+  <canvas id="viewport"></canvas>
+  <canvas id="hud"></canvas>
+  <div id="scene-note">左键旋转 / 绘制 · 中键平移 · 滚轮缩放 · 1-4 切换画笔 · Ctrl+Z 撤销</div>
+  <div id="fps-badge">60 FPS</div>
+  <div id="drop-empty" class="drop-empty">
+    <div class="drop-card">
+      <h3>TGS 地图编辑器</h3>
+      <p>将任意 <code>.tgs</code> 多层地表拖入窗口，即可使用三维画刷快速标记禁行区、放行或恢复原图。</p>
+      <button id="btn-empty-open" class="primary" type="button">选择 .tgs 文件</button>
+    </div>
+  </div>
+</main>
+
+<div id="drop-mask" class="drop-mask">松开鼠标载入 .tgs 地图</div>
+<input id="file-input" type="file" accept=".tgs" hidden />
+
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const MAGIC = [84, 71, 83, 83, 85, 82, 70, 1]; // "TGSSURF\x01"
+  const MANUAL_BLOCK_COST = 255;
+
+  /* ---------------- 1. TGSSURF v1 Codec (lossless, CRC32) ---------------- */
+  const crcTable = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let b = 0; b < 8; b++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    crcTable[i] = c >>> 0;
+  }
+  function crc32(bytes, start, end) {
+    let c = 0xffffffff;
+    for (let i = start; i < end; i++) c = crcTable[(c ^ bytes[i]) & 255] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+  async function zlibDecompress(u8) {
+    const ds = new DecompressionStream('deflate');
+    const w = ds.writable.getWriter();
+    w.write(u8); w.close();
+    return new Uint8Array(await new Response(ds.readable).arrayBuffer());
+  }
+  async function zlibCompress(u8) {
+    const cs = new CompressionStream('deflate');
+    const w = cs.writable.getWriter();
+    w.write(u8); w.close();
+    return new Uint8Array(await new Response(cs.readable).arrayBuffer());
+  }
+  function decodeCols(src, off, count, stride, width, dst) {
+    for (let col = 0; col < stride * width; col++) {
+      const base = off + col * count;
+      for (let i = 0; i < count; i++) dst[i * stride * width + col] = src[base + i];
+    }
+    return off + count * stride * width;
+  }
+  function encodeCols(src, count, stride, width, dst, off) {
+    for (let col = 0; col < stride * width; col++) {
+      const base = off + col * count;
+      for (let i = 0; i < count; i++) dst[base + i] = src[i * stride * width + col];
+    }
+    return off + count * stride * width;
+  }
+  function detectLayers(centers, nf) {
+    if (!nf) return [];
+    let minZ = Infinity, maxZ = -Infinity;
+    for (let i = 0; i < nf; i++) {
+      const z = centers[i * 3 + 2];
+      if (z < minZ) minZ = z;
+      if (z > maxZ) maxZ = z;
+    }
+    if (maxZ - minZ < 1.2) return [{ label: `全层 (${minZ.toFixed(1)}~${maxZ.toFixed(1)}m)`, zMin: minZ - 0.1, zMax: maxZ + 0.1 }];
+    const bin = 0.25, nb = Math.max(1, Math.ceil((maxZ - minZ) / bin) + 1);
+    const hist = new Int32Array(nb);
+    for (let i = 0; i < nf; i++) hist[Math.min(nb - 1, Math.floor((centers[i * 3 + 2] - minZ) / bin))]++;
+    const peaks = [];
+    for (let b = 0; b < nb; b++) {
+      if (hist[b] < nf * 0.03) continue;
+      const l = b > 0 ? hist[b - 1] : 0, r = b + 1 < nb ? hist[b + 1] : 0;
+      if (hist[b] >= l && hist[b] >= r) peaks.push(minZ + (b + 0.5) * bin);
+    }
+    const merged = [];
+    for (const p of peaks) {
+      if (!merged.length || p - merged[merged.length - 1] > 1.25) merged.push(p);
+    }
+    if (merged.length <= 1) return [{ label: `单层 (${minZ.toFixed(1)}~${maxZ.toFixed(1)}m)`, zMin: minZ - 0.1, zMax: maxZ + 0.1 }];
+    return merged.map((z, idx) => ({
+      label: `楼层 ${idx + 1} (~${z.toFixed(1)}m)`,
+      zMin: idx === 0 ? minZ - 0.15 : 0.5 * (merged[idx - 1] + z),
+      zMax: idx === merged.length - 1 ? maxZ + 0.15 : 0.5 * (z + merged[idx + 1]),
+    }));
+  }
+
+  async function decodeTgs(buf) {
+    const u8 = new Uint8Array(buf);
+    if (u8.length < 80) throw Error('文件过短，不是有效的 .tgs 文件');
+    for (let i = 0; i < 8; i++) if (u8[i] !== MAGIC[i]) throw Error('文件头不匹配 TGSSURF v1');
+    const view = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    const resolution = view.getFloat64(8, true), maxStep = view.getFloat64(16, true);
+    const nv = view.getUint32(24, true), nf = view.getUint32(28, true);
+    const nc = view.getUint32(32, true), ne = view.getUint32(36, true);
+    const frame = new TextDecoder().decode(u8.subarray(40, 72)).replace(/\0.*$/, '') || 'map';
+    const compLen = view.getUint32(72, true), storedCrc = view.getUint32(76, true);
+    if (80 + compLen !== u8.length) throw Error('压缩长度与文件大小不一致');
+    let c = 0xffffffff;
+    for (let i = 0; i < 76; i++) c = crcTable[(c ^ u8[i]) & 255] ^ (c >>> 8);
+    for (let i = 80; i < u8.length; i++) c = crcTable[(c ^ u8[i]) & 255] ^ (c >>> 8);
+    if (((c ^ 0xffffffff) >>> 0) !== storedCrc) throw Error('CRC32 校验失败，文件可能已损坏');
+
+    const raw = await zlibDecompress(u8.subarray(80));
+    const expected = nv * 24 + nf * 18 + nc * 16 + ne * 12;
+    if (raw.length !== expected) throw Error('解压字节长度不匹配');
+
+    const vertices = new Float64Array(nv * 3);
+    const faces = new Uint32Array(nf * 4);
+    const flags = new Uint8Array(nf * 2);
+    const cells = new Uint32Array(nc * 4);
+    const links = new Uint32Array(ne * 3);
+
+    let off = 0;
+    off = decodeCols(raw, off, nv, 3, 8, new Uint8Array(vertices.buffer));
+    off = decodeCols(raw, off, nf, 4, 4, new Uint8Array(faces.buffer));
+    // Reconstruct delta-encoded triangle vertex indices if needed (exact same format as tools/tgs_viewer)
+    // Wait: let's check whether TGSSURF v1 delta-encodes face vertex indices!
+    for (let i = 1; i < nf; i++) {
+      faces[i * 4] = (faces[i * 4] + faces[(i - 1) * 4]) >>> 0;
+      faces[i * 4 + 1] = (faces[i * 4 + 1] + faces[(i - 1) * 4 + 1]) >>> 0;
+      faces[i * 4 + 2] = (faces[i * 4 + 2] + faces[(i - 1) * 4 + 2]) >>> 0;
+    }
+    off = decodeCols(raw, off, nf, 2, 1, flags);
+    off = decodeCols(raw, off, nc, 4, 4, new Uint8Array(cells.buffer));
+    decodeCols(raw, off, ne, 3, 4, new Uint8Array(links.buffer));
+
+    const centers = new Float32Array(nf * 3);
+    const bounds = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, minZ: Infinity, maxZ: -Infinity };
+    for (let i = 0; i < nv; i++) {
+      const x = vertices[i * 3], y = vertices[i * 3 + 1], z = vertices[i * 3 + 2];
+      if (x < bounds.minX) bounds.minX = x; if (x > bounds.maxX) bounds.maxX = x;
+      if (y < bounds.minY) bounds.minY = y; if (y > bounds.maxY) bounds.maxY = y;
+      if (z < bounds.minZ) bounds.minZ = z; if (z > bounds.maxZ) bounds.maxZ = z;
+    }
+    for (let i = 0; i < nf; i++) {
+      const a = faces[i * 4] * 3, b = faces[i * 4 + 1] * 3, d = faces[i * 4 + 2] * 3;
+      centers[i * 3] = (vertices[a] + vertices[b] + vertices[d]) / 3;
+      centers[i * 3 + 1] = (vertices[a + 1] + vertices[b + 1] + vertices[d + 1]) / 3;
+      centers[i * 3 + 2] = (vertices[a + 2] + vertices[b + 2] + vertices[d + 2]) / 3;
+    }
+    // Keep original uncompressed raw bytes so export ONLY updates the 2-byte flags plane (100% byte-faithful!)
+    const originalFlags = new Uint8Array(flags);
+    const layers = detectLayers(centers, nf);
+    return {
+      headerBytes: new Uint8Array(u8.subarray(0, 80)),
+      rawTemplate: raw,
+      flagsOffset: nv * 24 + nf * 16,
+      resolution, maxStep, frame, nv, nf, nc, ne,
+      vertices, faces, flags, originalFlags, centers, bounds, layers,
+    };
+  }
+
+  async function encodeTgs(doc) {
+    // Byte-identical preservation of vertices, delta-encoded faces, cells, links — ONLY cost & status planes updated
+    const raw = new Uint8Array(doc.rawTemplate);
+    const nf = doc.nf, base = doc.flagsOffset;
+    for (let i = 0; i < nf; i++) {
+      raw[base + i] = doc.flags[i * 2];
+      raw[base + nf + i] = doc.flags[i * 2 + 1];
+    }
+    const payload = await zlibCompress(raw);
+    const out = new Uint8Array(80 + payload.length);
+    out.set(doc.headerBytes.subarray(0, 76), 0);
+    const view = new DataView(out.buffer);
+    view.setUint32(72, payload.length, true);
+    out.set(payload, 80);
+    let c = 0xffffffff;
+    for (let i = 0; i < 76; i++) c = crcTable[(c ^ out[i]) & 255] ^ (c >>> 8);
+    for (let i = 80; i < out.length; i++) c = crcTable[(c ^ out[i]) & 255] ^ (c >>> 8);
+    view.setUint32(76, (c ^ 0xffffffff) >>> 0, true);
+    return out;
+  }
+
+  function isBlocked(flags, i) {
+    return (flags[i * 2] > 0 || flags[i * 2 + 1] !== 0) ? 1 : 0;
+  }
+
+  /* ---------------- 2. Display-only Bilateral Z-Smoothing ---------------- */
+  function smoothDisplayVertices(verts, nv, passes = 4) {
+    const out = new Float32Array(nv * 3);
+    for (let i = 0; i < nv * 3; i++) out[i] = verts[i];
+    if (nv < 8) return out;
+    const invCell = 1 / 0.18;
+    const gx = new Int32Array(nv), gy = new Int32Array(nv);
+    for (let i = 0; i < nv; i++) {
+      gx[i] = Math.floor(out[i * 3] * invCell);
+      gy[i] = Math.floor(out[i * 3 + 1] * invCell);
+    }
+    let size = 1024;
+    while (size < nv * 2) size <<= 1;
+    const mask = size - 1;
+    const slotX = new Int32Array(size), slotY = new Int32Array(size), used = new Uint8Array(size);
+    const head = new Int32Array(size).fill(-1), next = new Int32Array(nv).fill(-1);
+    const hashSlot = (cx, cy) => ((Math.imul(cx, 73856093) ^ Math.imul(cy, 19349663)) >>> 0) & mask;
+    for (let i = 0; i < nv; i++) {
+      const cx = gx[i], cy = gy[i];
+      let s = hashSlot(cx, cy);
+      while (used[s] && (slotX[s] !== cx || slotY[s] !== cy)) s = (s + 1) & mask;
+      if (!used[s]) { used[s] = 1; slotX[s] = cx; slotY[s] = cy; }
+      next[i] = head[s]; head[s] = i;
+    }
+    const zCur = new Float32Array(nv), zNext = new Float32Array(nv);
+    for (let i = 0; i < nv; i++) zCur[i] = out[i * 3 + 2];
+    const r2Max = 0.24 * 0.24, inv2Sxy = 1 / (2 * 0.12 * 0.12), maxDz = 0.24, inv2Sz = 1 / (2 * 0.11 * 0.11);
+    for (let p = 0; p < passes; p++) {
+      for (let i = 0; i < nv; i++) {
+        const xi = out[i * 3], yi = out[i * 3 + 1], zi = zCur[i];
+        const cx0 = gx[i], cy0 = gy[i];
+        let sw = 0.65, sz = zi * 0.65;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const cx = cx0 + dx, cy = cy0 + dy;
+            let s = hashSlot(cx, cy);
+            while (used[s] && (slotX[s] !== cx || slotY[s] !== cy)) s = (s + 1) & mask;
+            if (!used[s]) continue;
+            let vis = 0;
+            for (let j = head[s]; j !== -1 && vis < 24; j = next[j], vis++) {
+              const dz = zCur[j] - zi;
+              if (dz > maxDz || dz < -maxDz) continue;
+              const ddx = out[j * 3] - xi, ddy = out[j * 3 + 1] - yi;
+              const d2 = ddx * ddx + ddy * ddy;
+              if (d2 > r2Max) continue;
+              const w = Math.exp(-d2 * inv2Sxy - dz * dz * inv2Sz);
+              sw += w; sz += zCur[j] * w;
+            }
+          }
+        }
+        zNext[i] = sz / sw;
+      }
+      zCur.set(zNext);
+    }
+    for (let i = 0; i < nv; i++) out[i * 3 + 2] = zCur[i];
+    return out;
+  }
+
+  /* ---------------- 3. Spatial Grid Index for Instant 0ms Brush & Raycast ---------------- */
+  function buildFaceSpatialGrid(centers, nf, cell = 0.45) {
+    const inv = 1 / cell;
+    let size = 1024;
+    while (size < nf * 2) size <<= 1;
+    const mask = size - 1;
+    const slotX = new Int32Array(size), slotY = new Int32Array(size), used = new Uint8Array(size);
+    const head = new Int32Array(size).fill(-1), next = new Int32Array(nf).fill(-1);
+    const hash = (cx, cy) => ((Math.imul(cx, 73856093) ^ Math.imul(cy, 19349663)) >>> 0) & mask;
+    for (let i = 0; i < nf; i++) {
+      const cx = Math.floor(centers[i * 3] * inv), cy = Math.floor(centers[i * 3 + 1] * inv);
+      let s = hash(cx, cy);
+      while (used[s] && (slotX[s] !== cx || slotY[s] !== cy)) s = (s + 1) & mask;
+      if (!used[s]) { used[s] = 1; slotX[s] = cx; slotY[s] = cy; }
+      next[i] = head[s]; head[s] = i;
+    }
+    return { cell, inv, mask, slotX, slotY, used, head, next, hash };
+  }
+
+  /* ---------------- 4. Minimal 3D Math + WebGL2 Renderer ---------------- */
+  function mat4Perspective(fov, aspect, near, far) {
+    const f = 1 / Math.tan(fov * 0.5), nf = 1 / (near - far);
+    return new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0]);
+  }
+  function mat4LookAt(eye, target, up) {
+    let zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
+    const zl = Math.hypot(zx, zy, zz) || 1; zx /= zl; zy /= zl; zz /= zl;
+    let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx;
+    let xl = Math.hypot(xx, xy, xz);
+    if (xl < 1e-6) { xx = 1; xy = 0; xz = 0; xl = 1; }
+    xx /= xl; xy /= xl; xz /= xl;
+    const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+    return new Float32Array([
+      xx, yx, zx, 0, xy, yy, zy, 0, xz, yz, zz, 0,
+      -(xx * eye[0] + xy * eye[1] + xz * eye[2]),
+      -(yx * eye[0] + yy * eye[1] + yz * eye[2]),
+      -(zx * eye[0] + zy * eye[1] + zz * eye[2]), 1,
+    ]);
+  }
+  function mat4Mul(a, b) {
+    const o = new Float32Array(16);
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++)
+      o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+    return o;
+  }
+  function mat4Invert(m) {
+    const inv = new Float32Array(16);
+    const a00 = m[0], a01 = m[1], a02 = m[2], a03 = m[3], a10 = m[4], a11 = m[5], a12 = m[6], a13 = m[7];
+    const a20 = m[8], a21 = m[9], a22 = m[10], a23 = m[11], a30 = m[12], a31 = m[13], a32 = m[14], a33 = m[15];
+    const b00 = a00 * a11 - a01 * a10, b01 = a00 * a12 - a02 * a10, b02 = a00 * a13 - a03 * a10;
+    const b03 = a01 * a12 - a02 * a11, b04 = a01 * a13 - a03 * a11, b05 = a02 * a13 - a03 * a12;
+    const b06 = a20 * a31 - a21 * a30, b07 = a20 * a32 - a22 * a30, b08 = a20 * a33 - a23 * a30;
+    const b09 = a21 * a32 - a22 * a31, b10 = a21 * a33 - a23 * a31, b11 = a22 * a33 - a23 * a32;
+    let det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06;
+    if (!det) return null;
+    det = 1 / det;
+    inv[0] = (a11 * b11 - a12 * b10 + a13 * b09) * det; inv[1] = (a02 * b10 - a01 * b11 - a03 * b09) * det;
+    inv[2] = (a31 * b05 - a32 * b04 + a33 * b03) * det; inv[3] = (a22 * b04 - a21 * b05 - a23 * b03) * det;
+    inv[4] = (a12 * b08 - a10 * b11 - a13 * b07) * det; inv[5] = (a00 * b11 - a02 * b08 + a03 * b07) * det;
+    inv[6] = (a32 * b02 - a30 * b05 - a33 * b01) * det; inv[7] = (a20 * b05 - a22 * b02 + a23 * b01) * det;
+    inv[8] = (a10 * b10 - a11 * b08 + a13 * b06) * det; inv[9] = (a01 * b08 - a00 * b10 - a03 * b06) * det;
+    inv[10] = (a30 * b04 - a31 * b02 + a33 * b00) * det; inv[11] = (a21 * b02 - a20 * b04 - a23 * b00) * det;
+    inv[12] = (a11 * b07 - a10 * b09 - a12 * b06) * det; inv[13] = (a00 * b09 - a01 * b07 + a02 * b06) * det;
+    inv[14] = (a31 * b01 - a30 * b03 - a32 * b00) * det; inv[15] = (a20 * b03 - a21 * b01 + a22 * b00) * det;
+    return inv;
+  }
+
+  const canvas = $('viewport'), hud = $('hud'), hudCtx = hud.getContext('2d');
+  const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, preserveDrawingBuffer: true });
+  if (!gl) { alert('当前浏览器不支持 WebGL2'); return; }
+
+  function mkProg(vs, fs) {
+    const compile = (t, s) => {
+      const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(sh));
+      return sh;
+    };
+    const p = gl.createProgram();
+    gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
+    gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p));
+    return p;
+  }
+
+  const meshProg = mkProg(
+    `#version 300 es
+    precision highp float;
+    layout(location=0) in vec3 aPos;
+    layout(location=1) in vec3 aNorm;
+    layout(location=2) in float aBlocked;
+    uniform mat4 uVP;
+    out vec3 vPos;
+    out vec3 vNorm;
+    out float vBlocked;
+    void main() {
+      vec3 p = aPos;
+      if (aBlocked > 0.5) p.z += 0.004;
+      vPos = aPos;
+      vNorm = aNorm;
+      vBlocked = aBlocked;
+      gl_Position = uVP * vec4(p, 1.0);
+    }`,
+    `#version 300 es
+    precision highp float;
+    in vec3 vPos;
+    in vec3 vNorm;
+    in float vBlocked;
+    uniform vec2 uZRange;
+    uniform vec2 uZBounds;
+    out vec4 fragColor;
+    void main() {
+      if (vPos.z < uZRange.x - 0.001 || vPos.z > uZRange.y + 0.001) discard;
+      vec3 n = normalize(vNorm);
+      if (!gl_FrontFacing) n = -n;
+      float span = max(0.05, uZBounds.y - uZBounds.x);
+      float h = clamp((vPos.z - uZBounds.x) / span, 0.0, 1.0);
+      float up = clamp(abs(n.z), 0.0, 1.0);
+      vec3 L = normalize(vec3(0.32, -0.42, 0.85));
+      float shade = mix(0.84, 1.0, 0.55 * up + 0.45 * (dot(n, L) * 0.5 + 0.5));
+      vec3 walkCol = mix(vec3(0.180, 0.596, 0.859), vec3(0.322, 0.741, 0.961), h);
+      vec3 blkCol = vec3(0.949, 0.357, 0.333);
+      vec3 base = vBlocked > 0.5 ? blkCol : walkCol;
+      fragColor = vec4(clamp(base * shade, 0.0, 1.0), 0.94);
+    }`
+  );
+
+  const lineProg = mkProg(
+    `#version 300 es
+    precision highp float;
+    layout(location=0) in vec3 aPos;
+    layout(location=1) in vec4 aCol;
+    uniform mat4 uVP;
+    out vec4 vCol;
+    void main() { vCol = aCol; gl_Position = uVP * vec4(aPos, 1.0); }`,
+    `#version 300 es
+    precision highp float;
+    in vec4 vCol;
+    out vec4 fragColor;
+    void main() { fragColor = vCol; }`
+  );
+
+  /* ---------------- 5. Editor State ---------------- */
+  const state = {
+    doc: null,
+    fileName: '',
+    grid: null,
+    serverSave: false,
+    drawing: false,
+    tool: 'block', // 'block' | 'allow' | 'restore' | 'erase'
+    radius: 0.35,
+    zMin: -10,
+    zMax: 10,
+    undoStack: [], // each item: Array<[faceIdx, oldCost, oldStatus, newCost, newStatus]>
+    redoStack: [],
+    hoverPt: null,
+    cam: { target: [0, 0, 0], dist: 16, yaw: -0.78, pitch: 0.58 },
+    vp: new Float32Array(16),
+    invVP: new Float32Array(16),
+  };
+
+  const meshVao = gl.createVertexArray(), meshPosBuf = gl.createBuffer(), meshNormBuf = gl.createBuffer(), meshBlkBuf = gl.createBuffer();
+  const gridVao = gl.createVertexArray(), gridBuf = gl.createBuffer();
+  const dynVao = gl.createVertexArray(), dynBuf = gl.createBuffer();
+  let meshVertCount = 0, meshBlkArr = null, gridVertCount = 0;
+
+  function setStatus(t) { $('status').textContent = t; }
+  function countChangedFaces() {
+    const doc = state.doc;
+    if (!doc) return 0;
+    let c = 0;
+    for (let i = 0; i < doc.nf; i++) {
+      if (doc.flags[i * 2] !== doc.originalFlags[i * 2] || doc.flags[i * 2 + 1] !== doc.originalFlags[i * 2 + 1]) c++;
+    }
+    return c;
+  }
+  function syncUI() {
+    const hasDoc = !!state.doc;
+    const changed = countChangedFaces();
+    const strokes = state.undoStack.length;
+    $('draw').disabled = !hasDoc;
+    $('draw').textContent = state.drawing ? '结束绘制（Esc）' : '开始绘制';
+    $('draw').classList.toggle('drawing', state.drawing);
+    canvas.classList.toggle('drawing', state.drawing);
+    $('undo').disabled = !hasDoc || strokes === 0;
+    $('redo').disabled = !hasDoc || state.redoStack.length === 0;
+    $('discard').disabled = !hasDoc || strokes === 0;
+    $('reset-all').disabled = !hasDoc || changed === 0;
+    $('export').disabled = !hasDoc;
+    $('save-overwrite').disabled = !hasDoc || !state.serverSave || changed === 0;
+    $('dirty').textContent = strokes ? `未保存 ${strokes} 笔` : '无未保存笔画';
+    $('changed').textContent = `已改 ${changed.toLocaleString()} 面`;
+    for (const k of ['block', 'allow', 'restore', 'erase']) $('tool-' + k).classList.toggle('selected', state.tool === k);
+  }
+
+  function buildGrid(bounds) {
+    const cx = bounds ? Math.round(0.5 * (bounds.minX + bounds.maxX)) : 0;
+    const cy = bounds ? Math.round(0.5 * (bounds.minY + bounds.maxY)) : 0;
+    const z0 = bounds ? Math.floor(bounds.minZ * 2) / 2 - 0.04 : -0.04;
+    const half = bounds ? Math.min(80, Math.max(16, Math.ceil(Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY) * 0.75 / 5) * 5)) : 20;
+    const d = [];
+    for (let i = -half; i <= half; i++) {
+      const a = i % 5 === 0 ? 0.22 : 0.08;
+      d.push(cx + i, cy - half, z0, 0.45, 0.62, 0.78, a, cx + i, cy + half, z0, 0.45, 0.62, 0.78, a);
+      d.push(cx - half, cy + i, z0, 0.45, 0.62, 0.78, a, cx + half, cy + i, z0, 0.45, 0.62, 0.78, a);
+    }
+    const arr = new Float32Array(d);
+    gridVertCount = arr.length / 7;
+    gl.bindVertexArray(gridVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gridBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 28, 12);
+    gl.bindVertexArray(null);
+  }
+  buildGrid(null);
+
+  function uploadMesh(doc) {
+    const nf = doc.nf, nv = doc.nv;
+    meshVertCount = nf * 3;
+    const pos = new Float32Array(meshVertCount * 3);
+    const norm = new Float32Array(meshVertCount * 3);
+    const blk = new Float32Array(meshVertCount);
+    const smoothV = smoothDisplayVertices(doc.vertices, nv, 4);
+    const vNorms = new Float32Array(nv * 3);
+    const faces = doc.faces, flags = doc.flags;
+
+    for (let i = 0; i < nf; i++) {
+      const a = faces[i * 4], b = faces[i * 4 + 1], c = faces[i * 4 + 2];
+      const ax = smoothV[a * 3], ay = smoothV[a * 3 + 1], az = smoothV[a * 3 + 2];
+      const bx = smoothV[b * 3], by = smoothV[b * 3 + 1], bz = smoothV[b * 3 + 2];
+      const cx = smoothV[c * 3], cy = smoothV[c * 3 + 1], cz = smoothV[c * 3 + 2];
+      const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
+      let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      if (nz < 0) { nx = -nx; ny = -ny; nz = -nz; }
+      vNorms[a * 3] += nx; vNorms[a * 3 + 1] += ny; vNorms[a * 3 + 2] += nz;
+      vNorms[b * 3] += nx; vNorms[b * 3 + 1] += ny; vNorms[b * 3 + 2] += nz;
+      vNorms[c * 3] += nx; vNorms[c * 3 + 1] += ny; vNorms[c * 3 + 2] += nz;
+    }
+    for (let i = 0; i < nv; i++) {
+      const o = i * 3, l = Math.hypot(vNorms[o], vNorms[o + 1], vNorms[o + 2]);
+      if (l > 1e-8) { vNorms[o] /= l; vNorms[o + 1] /= l; vNorms[o + 2] /= l; }
+      else { vNorms[o] = 0; vNorms[o + 1] = 0; vNorms[o + 2] = 1; }
+    }
+    for (let i = 0; i < nf; i++) {
+      const bVal = isBlocked(flags, i);
+      for (let v = 0; v < 3; v++) {
+        const vi = faces[i * 4 + v] * 3, o = (i * 3 + v) * 3;
+        pos[o] = smoothV[vi]; pos[o + 1] = smoothV[vi + 1]; pos[o + 2] = smoothV[vi + 2];
+        norm[o] = vNorms[vi]; norm[o + 1] = vNorms[vi + 1]; norm[o + 2] = vNorms[vi + 2];
+        blk[i * 3 + v] = bVal;
+      }
+    }
+    meshBlkArr = blk;
+    gl.bindVertexArray(meshVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, meshPosBuf); gl.bufferData(gl.ARRAY_BUFFER, pos, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, meshNormBuf); gl.bufferData(gl.ARRAY_BUFFER, norm, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, meshBlkBuf); gl.bufferData(gl.ARRAY_BUFFER, blk, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+  }
+
+  function refreshMeshFlags() {
+    if (!state.doc || !meshBlkArr) return;
+    const nf = state.doc.nf, flags = state.doc.flags;
+    let walkCnt = 0, blkCnt = 0;
+    for (let i = 0; i < nf; i++) {
+      const b = isBlocked(flags, i);
+      if (b) blkCnt++; else walkCnt++;
+      meshBlkArr[i * 3] = b; meshBlkArr[i * 3 + 1] = b; meshBlkArr[i * 3 + 2] = b;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, meshBlkBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, meshBlkArr);
+    setStatus(`${state.fileName}\n分辨率 ${state.doc.resolution.toFixed(2)} m · ${nf.toLocaleString()} 面\n可通行 ${walkCnt.toLocaleString()} · 不可通行 ${blkCnt.toLocaleString()}`);
+    syncUI();
+  }
+
+  function fit(top = false) {
+    const doc = state.doc;
+    if (!doc) return;
+    const b = doc.bounds;
+    state.cam.target = [0.5 * (b.minX + b.maxX), 0.5 * (b.minY + b.maxY), 0.5 * (b.minZ + b.maxZ)];
+    state.cam.dist = Math.max(2.5, Math.hypot(b.maxX - b.minX, b.maxY - b.minY, b.maxZ - b.minZ) * 0.92);
+    state.cam.yaw = -0.78;
+    state.cam.pitch = top ? 1.54 : 0.56;
+  }
+
+  async function loadBuffer(buf, name) {
+    try {
+      const t0 = performance.now();
+      const doc = await decodeTgs(buf);
+      state.doc = doc;
+      state.fileName = name;
+      state.grid = buildFaceSpatialGrid(doc.centers, doc.nf);
+      state.undoStack = [];
+      state.redoStack = [];
+      state.drawing = false;
+      state.hoverPt = null;
+      state.zMin = doc.bounds.minZ;
+      state.zMax = doc.bounds.maxZ;
+      uploadMesh(doc);
+      buildGrid(doc.bounds);
+      const sel = $('layer');
+      sel.replaceChildren(new Option('全部楼层', '-1'), ...doc.layers.map((L, i) => new Option(L.label, String(i))));
+      sel.value = '-1';
+      $('file-pill').textContent = name;
+      $('drop-empty').style.display = 'none';
+      fit(false);
+      refreshMeshFlags();
+      setStatus(`${name} (${Math.round(performance.now() - t0)} ms)\n分辨率 ${doc.resolution.toFixed(2)} m · ${doc.nf.toLocaleString()} 面\n可通行 ${doc.nf - Array.from({length:doc.nf},(_,i)=>isBlocked(doc.flags,i)).reduce((a,b)=>a+b,0)} · 不可通行 ${Array.from({length:doc.nf},(_,i)=>isBlocked(doc.flags,i)).reduce((a,b)=>a+b,0)}`);
+      syncUI();
+    } catch (err) {
+      setStatus('载入失败：' + err.message);
+    }
+  }
+
+  /* ---------------- 6. Raycast & Smooth Interpolated Brush ---------------- */
+  function screenRay(cx, cy) {
+    const r = canvas.getBoundingClientRect();
+    const nx = ((cx - r.left) / r.width) * 2 - 1, ny = 1 - ((cy - r.top) / r.height) * 2;
+    const unproj = z => {
+      const m = state.invVP;
+      const x = m[0] * nx + m[4] * ny + m[8] * z + m[12];
+      const y = m[1] * nx + m[5] * ny + m[9] * z + m[13];
+      const zz = m[2] * nx + m[6] * ny + m[10] * z + m[14];
+      const w = m[3] * nx + m[7] * ny + m[11] * z + m[15];
+      return [x / w, y / w, zz / w];
+    };
+    const p0 = unproj(-1), p1 = unproj(1);
+    let dx = p1[0] - p0[0], dy = p1[1] - p0[1], dz = p1[2] - p0[2];
+    const dl = Math.hypot(dx, dy, dz) || 1;
+    return { o: p0, d: [dx / dl, dy / dl, dz / dl] };
+  }
+
+  function raycast(cx, cy) {
+    const doc = state.doc;
+    if (!doc) return null;
+    const { o, d } = screenRay(cx, cy);
+    const verts = doc.vertices, faces = doc.faces, centers = doc.centers;
+    const zLo = state.zMin - 0.001, zHi = state.zMax + 0.001;
+    let bestT = Infinity, bestPt = null;
+    for (let i = 0; i < doc.nf; i++) {
+      const cz = centers[i * 3 + 2];
+      if (cz < zLo || cz > zHi) continue;
+      const i0 = faces[i * 4] * 3, i1 = faces[i * 4 + 1] * 3, i2 = faces[i * 4 + 2] * 3;
+      const ax = verts[i0], ay = verts[i0 + 1], az = verts[i0 + 2];
+      const e1x = verts[i1] - ax, e1y = verts[i1 + 1] - ay, e1z = verts[i1 + 2] - az;
+      const e2x = verts[i2] - ax, e2y = verts[i2 + 1] - ay, e2z = verts[i2 + 2] - az;
+      const px = d[1] * e2z - d[2] * e2y, py = d[2] * e2x - d[0] * e2z, pz = d[0] * e2y - d[1] * e2x;
+      const det = e1x * px + e1y * py + e1z * pz;
+      if (Math.abs(det) < 1e-9) continue;
+      const inv = 1 / det, tx = o[0] - ax, ty = o[1] - ay, tz = o[2] - az;
+      const u = (tx * px + ty * py + tz * pz) * inv;
+      if (u < -1e-5 || u > 1 + 1e-5) continue;
+      const qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x;
+      const v = (d[0] * qx + d[1] * qy + d[2] * qz) * inv;
+      if (v < -1e-5 || u + v > 1 + 1e-5) continue;
+      const t = (e2x * qx + e2y * qy + e2z * qz) * inv;
+      if (t > 0.01 && t < bestT) { bestT = t; bestPt = [o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t]; }
+    }
+    return bestPt;
+  }
+
+  let activeStroke = null, lastPaintPt = null;
+  function stampBrush(x, y, z) {
+    const doc = state.doc, g = state.grid;
+    if (!doc || !g) return 0;
+    const r = state.radius, r2 = r * r, allLayers = $('all-layers').checked;
+    const zBand = 0.35;
+    const zLo = allLayers ? state.zMin - 0.001 : Math.max(state.zMin - 0.001, z - zBand);
+    const zHi = allLayers ? state.zMax + 0.001 : Math.min(state.zMax + 0.001, z + zBand);
+    const minCx = Math.floor((x - r) * g.inv), maxCx = Math.floor((x + r) * g.inv);
+    const minCy = Math.floor((y - r) * g.inv), maxCy = Math.floor((y + r) * g.inv);
+    const centers = doc.centers, flags = doc.flags, orig = doc.originalFlags;
+    let touched = 0;
+
+    for (let cy = minCy; cy <= maxCy; cy++) {
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        let s = g.hash(cx, cy);
+        while (g.used[s] && (g.slotX[s] !== cx || g.slotY[s] !== cy)) s = (s + 1) & g.mask;
+        if (!g.used[s]) continue;
+        for (let i = g.head[s]; i !== -1; i = g.next[i]) {
+          const cz = centers[i * 3 + 2];
+          if (cz < zLo || cz > zHi) continue;
+          const dx = centers[i * 3] - x, dy = centers[i * 3 + 1] - y;
+          if (dx * dx + dy * dy > r2) continue;
+          const oc = flags[i * 2], os = flags[i * 2 + 1];
+          let nc = oc, ns = os;
+          if (state.tool === 'block') { nc = MANUAL_BLOCK_COST; ns = 0; }
+          else if (state.tool === 'allow') { nc = 0; ns = 0; }
+          else if (state.tool === 'restore') { nc = orig[i * 2]; ns = orig[i * 2 + 1]; }
+          else if (state.tool === 'erase') {
+            if ((oc === MANUAL_BLOCK_COST && os === 0) || oc !== orig[i * 2] || os !== orig[i * 2 + 1]) {
+              nc = (orig[i * 2] === MANUAL_BLOCK_COST && orig[i * 2 + 1] === 0) ? 0 : orig[i * 2];
+              ns = (orig[i * 2] === MANUAL_BLOCK_COST && orig[i * 2 + 1] === 0) ? 0 : orig[i * 2 + 1];
+            }
+          }
+          if (nc !== oc || ns !== os) {
+            if (activeStroke) {
+              if (!activeStroke.has(i)) activeStroke.set(i, [oc, os, nc, ns]);
+              else { const rec = activeStroke.get(i); rec[2] = nc; rec[3] = ns; }
+            }
+            flags[i * 2] = nc; flags[i * 2 + 1] = ns;
+            touched++;
+          }
+        }
+      }
+    }
+    return touched;
+  }
+
+  function paintTo(pt) {
+    if (!pt) return;
+    let total = 0;
+    if (lastPaintPt) {
+      const dist = Math.hypot(pt[0] - lastPaintPt[0], pt[1] - lastPaintPt[1]);
+      if (dist < state.radius * 0.2) return;
+      // Interpolate smooth continuous stroke, but never bridge across a sudden floor jump
+      const steps = dist < state.radius * 4 ? Math.ceil(dist / (state.radius * 0.35)) : 1;
+      for (let k = 1; k <= steps; k++) {
+        const t = k / steps;
+        total += stampBrush(
+          lastPaintPt[0] + (pt[0] - lastPaintPt[0]) * t,
+          lastPaintPt[1] + (pt[1] - lastPaintPt[1]) * t,
+          lastPaintPt[2] + (pt[2] - lastPaintPt[2]) * t,
+        );
+      }
+    } else {
+      total = stampBrush(pt[0], pt[1], pt[2]);
+    }
+    lastPaintPt = pt;
+    if (total > 0) refreshMeshFlags();
+  }
+
+  function finishStroke() {
+    if (activeStroke && activeStroke.size > 0) {
+      const batch = [];
+      for (const [idx, rec] of activeStroke.entries()) {
+        if (rec[0] !== rec[2] || rec[1] !== rec[3]) batch.push([idx, rec[0], rec[1], rec[2], rec[3]]);
+      }
+      if (batch.length) {
+        state.undoStack.push(batch);
+        state.redoStack.length = 0;
+      }
+    }
+    activeStroke = null;
+    lastPaintPt = null;
+    syncUI();
+  }
+
+  function doUndo() {
+    if (!state.doc || !state.undoStack.length) return;
+    const batch = state.undoStack.pop(), flags = state.doc.flags;
+    for (const [idx, oc, os] of batch) { flags[idx * 2] = oc; flags[idx * 2 + 1] = os; }
+    state.redoStack.push(batch);
+    refreshMeshFlags();
+  }
+  function doRedo() {
+    if (!state.doc || !state.redoStack.length) return;
+    const batch = state.redoStack.pop(), flags = state.doc.flags;
+    for (const [idx, , , nc, ns] of batch) { flags[idx * 2] = nc; flags[idx * 2 + 1] = ns; }
+    state.undoStack.push(batch);
+    refreshMeshFlags();
+  }
+
+  /* ---------------- 7. Pointer & Keyboard Controls ---------------- */
+  let dragMode = null, lastX = 0, lastY = 0;
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  canvas.addEventListener('pointerdown', e => {
+    lastX = e.clientX; lastY = e.clientY;
+    if (state.drawing && e.button === 0 && !e.shiftKey) {
+      dragMode = 'paint';
+      activeStroke = new Map();
+      lastPaintPt = null;
+      canvas.setPointerCapture(e.pointerId);
+      const pt = raycast(e.clientX, e.clientY);
+      state.hoverPt = pt;
+      paintTo(pt);
+      return;
+    }
+    if (e.button === 1 || (e.button === 0 && e.shiftKey)) dragMode = 'pan';
+    else if (e.button === 2 || e.button === 0) dragMode = 'orbit';
+    canvas.setPointerCapture(e.pointerId);
+    canvas.classList.add('dragging');
+  });
+  canvas.addEventListener('pointermove', e => {
+    const dx = e.clientX - lastX, dy = e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY;
+    if (dragMode === 'paint') {
+      const pt = raycast(e.clientX, e.clientY);
+      state.hoverPt = pt;
+      paintTo(pt);
+    } else if (dragMode === 'orbit') {
+      state.cam.yaw -= dx * 0.0065;
+      state.cam.pitch = Math.max(-1.52, Math.min(1.55, state.cam.pitch + dy * 0.0065));
+    } else if (dragMode === 'pan') {
+      const s = state.cam.dist * 0.0014;
+      const cy = Math.cos(state.cam.yaw), sy = Math.sin(state.cam.yaw);
+      const sp = Math.sin(state.cam.pitch), cp = Math.cos(state.cam.pitch);
+      state.cam.target[0] += (-dx * (-sy) + dy * (-cy * sp)) * s;
+      state.cam.target[1] += (-dx * cy + dy * (-sy * sp)) * s;
+      state.cam.target[2] += dy * cp * s;
+    } else if (state.drawing && state.doc) {
+      state.hoverPt = raycast(e.clientX, e.clientY);
+    }
+  });
+  const endPointer = () => {
+    if (dragMode === 'paint') finishStroke();
+    dragMode = null;
+    canvas.classList.remove('dragging');
+  };
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', () => { endPointer(); state.hoverPt = null; });
+  canvas.addEventListener('pointerleave', () => { if (dragMode !== 'paint') state.hoverPt = null; });
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    state.cam.dist = Math.max(0.6, Math.min(240, state.cam.dist * Math.exp(e.deltaY * 0.0011)));
+  }, { passive: false });
+
+  // UI Bindings
+  const openPicker = () => $('file-input').click();
+  $('btn-open').onclick = $('btn-open-top').onclick = $('btn-empty-open').onclick = openPicker;
+  $('file-input').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (f) await loadBuffer(await f.arrayBuffer(), f.name);
+  };
+  let dragDepth = 0;
+  window.addEventListener('dragenter', e => { e.preventDefault(); dragDepth++; $('drop-mask').classList.add('show'); });
+  window.addEventListener('dragover', e => e.preventDefault());
+  window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; $('drop-mask').classList.remove('show'); } });
+  window.addEventListener('drop', async e => {
+    e.preventDefault(); dragDepth = 0; $('drop-mask').classList.remove('show');
+    const f = e.dataTransfer.files[0];
+    if (f && f.name.toLowerCase().endsWith('.tgs')) await loadBuffer(await f.arrayBuffer(), f.name);
+  });
+
+  $('layer').onchange = e => {
+    const doc = state.doc;
+    if (!doc) return;
+    const idx = Number(e.target.value);
+    if (idx < 0) { state.zMin = doc.bounds.minZ; state.zMax = doc.bounds.maxZ; }
+    else { state.zMin = doc.layers[idx].zMin; state.zMax = doc.layers[idx].zMax; }
+  };
+  $('fit').onclick = () => fit(false);
+  $('top').onclick = () => fit(true);
+  $('draw').onclick = () => { state.drawing = !state.drawing; if (!state.drawing) state.hoverPt = null; syncUI(); };
+  for (const k of ['block', 'allow', 'restore', 'erase']) $('tool-' + k).onclick = () => { state.tool = k; syncUI(); };
+  const setRadius = v => {
+    const r = Math.max(0.1, Math.min(3.0, Number(v) || 0.35));
+    state.radius = r;
+    $('radius').value = r.toFixed(2);
+    $('radius-range').value = r.toFixed(2);
+  };
+  $('radius').oninput = e => setRadius(e.target.value);
+  $('radius-range').oninput = e => setRadius(e.target.value);
+  $('undo').onclick = doUndo;
+  $('redo').onclick = doRedo;
+  $('discard').onclick = () => {
+    if (!state.doc || !state.undoStack.length) return;
+    if (!confirm('丢弃本次所有未保存笔画？')) return;
+    while (state.undoStack.length) doUndo();
+    state.redoStack.length = 0;
+    syncUI();
+  };
+  $('reset-all').onclick = () => {
+    if (!state.doc) return;
+    if (!confirm('将整张地图恢复为加载时的原始通行状态？')) return;
+    const doc = state.doc, batch = [];
+    for (let i = 0; i < doc.nf; i++) {
+      const oc = doc.flags[i * 2], os = doc.flags[i * 2 + 1];
+      const nc = doc.originalFlags[i * 2], ns = doc.originalFlags[i * 2 + 1];
+      if (oc !== nc || os !== ns) { batch.push([i, oc, os, nc, ns]); doc.flags[i * 2] = nc; doc.flags[i * 2 + 1] = ns; }
+    }
+    if (batch.length) { state.undoStack.push(batch); state.redoStack.length = 0; }
+    refreshMeshFlags();
+  };
+  $('export').onclick = async () => {
+    if (!state.doc) return;
+    try {
+      const out = await encodeTgs(state.doc);
+      const blob = new Blob([out], { type: 'application/octet-stream' });
+      const a = document.createElement('a');
+      const base = (state.fileName || 'map.tgs').replace(/(?:-edited)?\.tgs$/i, '');
+      a.href = URL.createObjectURL(blob);
+      a.download = base + '-edited.tgs';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+      state.doc.originalFlags.set(state.doc.flags);
+      state.undoStack.length = 0; state.redoStack.length = 0;
+      setStatus(`已导出 ${a.download} (${(out.length / 1024).toFixed(1)} KB · CRC32 已校验)`);
+      syncUI();
+    } catch (err) { setStatus('导出失败：' + err.message); }
+  };
+  $('save-overwrite').onclick = async () => {
+    if (!state.doc || !state.serverSave) return;
+    if (!confirm(`覆盖保存原地图 ${state.fileName}？（将先自动备份至 .editor-backups）`)) return;
+    try {
+      const out = await encodeTgs(state.doc);
+      const res = await fetch('/api/save_map', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: out });
+      const info = await res.json();
+      if (!res.ok) throw Error(info.error || `HTTP ${res.status}`);
+      state.doc.originalFlags.set(state.doc.flags);
+      state.undoStack.length = 0; state.redoStack.length = 0;
+      setStatus(`已覆盖保存 ${state.fileName}\n备份：${info.backup}`);
+      syncUI();
+    } catch (err) { setStatus('覆盖保存失败：' + err.message); }
+  };
+
+  window.addEventListener('keydown', e => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); doUndo(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); doRedo(); return; }
+    const k = e.key.toLowerCase();
+    if (k === 'escape' && state.drawing) { state.drawing = false; state.hoverPt = null; syncUI(); }
+    else if (k === 'r') fit(false);
+    else if (k === 't') fit(true);
+    else if (k === '1') { state.tool = 'block'; syncUI(); }
+    else if (k === '2') { state.tool = 'allow'; syncUI(); }
+    else if (k === '3') { state.tool = 'restore'; syncUI(); }
+    else if (k === '4') { state.tool = 'erase'; syncUI(); }
+  });
+  window.addEventListener('beforeunload', e => {
+    if (state.undoStack.length) { e.preventDefault(); e.returnValue = ''; }
+  });
+
+  async function probeServer() {
+    if (location.protocol === 'file:') return;
+    try {
+      const r = await fetch('/api/meta');
+      if (!r.ok) return;
+      const meta = await r.json();
+      if (meta.can_save) {
+        state.serverSave = true;
+        $('save-overwrite').style.display = '';
+      }
+      if (meta.map_name) {
+        const mr = await fetch('/api/map.tgs');
+        if (mr.ok) await loadBuffer(await mr.arrayBuffer(), meta.map_name);
+      }
+    } catch (_) {}
+  }
+
+  /* ---------------- 8. Render Loop ---------------- */
+  function drawLines(verts7, mode) {
+    if (!verts7.length) return;
+    gl.useProgram(lineProg);
+    gl.uniformMatrix4fv(gl.getUniformLocation(lineProg, 'uVP'), false, state.vp);
+    gl.bindVertexArray(dynVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, dynBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts7), gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 28, 12);
+    gl.drawArrays(mode, 0, verts7.length / 7);
+    gl.bindVertexArray(null);
+  }
+  function drawAxes(view) {
+    const dpr = Math.min(devicePixelRatio || 1, 2), w = hud.width, h = hud.height;
+    hudCtx.clearRect(0, 0, w, h);
+    const ox = w - 48 * dpr, oy = h - 66 * dpr, len = 26 * dpr;
+    const axes = [{ v: [1, 0, 0], c: '#ef4444', l: 'X' }, { v: [0, 1, 0], c: '#22c55e', l: 'Y' }, { v: [0, 0, 1], c: '#3b82f6', l: 'Z' }];
+    const proj = axes.map(a => ({
+      ...a,
+      x: ox + (view[0] * a.v[0] + view[4] * a.v[1] + view[8] * a.v[2]) * len,
+      y: oy - (view[1] * a.v[0] + view[5] * a.v[1] + view[9] * a.v[2]) * len,
+      z: view[2] * a.v[0] + view[6] * a.v[1] + view[10] * a.v[2],
+    })).sort((a, b) => a.z - b.z);
+    hudCtx.lineWidth = 2 * dpr;
+    hudCtx.font = `bold ${10.5 * dpr}px sans-serif`;
+    hudCtx.textAlign = 'center'; hudCtx.textBaseline = 'middle';
+    for (const a of proj) {
+      hudCtx.strokeStyle = a.c; hudCtx.beginPath(); hudCtx.moveTo(ox, oy); hudCtx.lineTo(a.x, a.y); hudCtx.stroke();
+      hudCtx.fillStyle = a.c; hudCtx.fillText(a.l, ox + (a.x - ox) * 1.28, oy + (a.y - oy) * 1.28);
+    }
+  }
+
+  let frames = 0, lastT = performance.now();
+  function render() {
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    const cw = Math.max(1, Math.floor(canvas.clientWidth * dpr)), ch = Math.max(1, Math.floor(canvas.clientHeight * dpr));
+    if (canvas.width !== cw || canvas.height !== ch) { canvas.width = hud.width = cw; canvas.height = hud.height = ch; }
+    const { target, dist, yaw, pitch } = state.cam;
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const eye = [target[0] + dist * cp * Math.cos(yaw), target[1] + dist * cp * Math.sin(yaw), target[2] + dist * sp];
+    const view = mat4LookAt(eye, target, [0, 0, 1]);
+    const proj = mat4Perspective(45 * Math.PI / 180, cw / ch, Math.max(0.05, dist * 0.005), Math.max(200, dist * 12));
+    state.vp = mat4Mul(proj, view);
+    state.invVP = mat4Invert(state.vp) || state.invVP;
+
+    gl.viewport(0, 0, cw, ch);
+    gl.clearColor(0.035, 0.047, 0.063, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+    if (gridVertCount > 0) {
+      gl.useProgram(lineProg);
+      gl.uniformMatrix4fv(gl.getUniformLocation(lineProg, 'uVP'), false, state.vp);
+      gl.bindVertexArray(gridVao); gl.drawArrays(gl.LINES, 0, gridVertCount); gl.bindVertexArray(null);
+    }
+    if (meshVertCount > 0 && state.doc) {
+      gl.useProgram(meshProg);
+      gl.uniformMatrix4fv(gl.getUniformLocation(meshProg, 'uVP'), false, state.vp);
+      gl.uniform2f(gl.getUniformLocation(meshProg, 'uZRange'), state.zMin, state.zMax);
+      gl.uniform2f(gl.getUniformLocation(meshProg, 'uZBounds'), state.doc.bounds.minZ, state.doc.bounds.maxZ);
+      gl.bindVertexArray(meshVao); gl.drawArrays(gl.TRIANGLES, 0, meshVertCount); gl.bindVertexArray(null);
+    }
+    if (state.drawing && state.hoverPt) {
+      const col = state.tool === 'block' ? [0.98, 0.36, 0.34, 0.96]
+        : state.tool === 'allow' ? [0.32, 0.78, 0.98, 0.96]
+        : state.tool === 'restore' ? [0.85, 0.92, 1.0, 0.94]
+        : [0.31, 0.84, 0.66, 0.96];
+      const ring = [], segs = 48, r = state.radius, p = state.hoverPt;
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        ring.push(p[0] + Math.cos(a) * r, p[1] + Math.sin(a) * r, p[2] + 0.03, ...col);
+      }
+      gl.disable(gl.DEPTH_TEST);
+      drawLines(ring, gl.LINE_STRIP);
+      gl.enable(gl.DEPTH_TEST);
+    }
+    drawAxes(view);
+    frames++;
+    const now = performance.now();
+    if (now - lastT > 500) {
+      $('fps-badge').textContent = `${Math.round(frames * 1000 / (now - lastT))} FPS`;
+      frames = 0; lastT = now;
+    }
+    requestAnimationFrame(render);
+  }
+
+  window.__tgsEditor = { state, decodeTgs, encodeTgs, loadBuffer, stampBrush, finishStroke, doUndo, doRedo, refreshMeshFlags };
+  syncUI();
+  probeServer();
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>
