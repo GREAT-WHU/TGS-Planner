@@ -34,7 +34,7 @@ MarkerArray MakeSurfaceMarkers(const Surface& surface, const std::string& frame,
   };
 
   auto traversable = make_marker(0, "tgs_traversable", Marker::TRIANGLE_LIST);
-  // Smooth sky-azure (#35A7E8) matching the standalone viewer and RoveViz.
+  // Smooth sky-azure (#35A7E8) matching the standalone viewer.
   traversable.color.r = 53.0f / 255.0f;
   traversable.color.g = 167.0f / 255.0f;
   traversable.color.b = 232.0f / 255.0f;

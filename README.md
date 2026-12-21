@@ -15,7 +15,7 @@
 [![ROS 1](https://img.shields.io/badge/ROS%201-Noetic-334155?style=flat-square)](docs/ROS_GUIDE.md)
 [![License](https://img.shields.io/badge/License-BSD--3--Clause-ea580c?style=flat-square)](LICENSE)
 
-[`main` · Full development tree](https://github.com/DXL-robotlab/TGS-Planner/tree/main) &nbsp;|&nbsp; **`ros1` · Noetic** &nbsp;|&nbsp; [`ros2` · Humble and Jazzy](https://github.com/DXL-robotlab/TGS-Planner/tree/ros2)
+[`main` · Full development tree](https://github.com/GREAT-WHU/TGS-Planner/tree/main) &nbsp;|&nbsp; **`ros1` · Noetic** &nbsp;|&nbsp; [`ros2` · Humble and Jazzy](https://github.com/GREAT-WHU/TGS-Planner/tree/ros2)
 
 </div>
 
@@ -30,7 +30,7 @@ Live LiDAR scans help distinguish mapped steps from new low obstacles and reveal
 ## Field Trials
 
 <p align="center">
-  <a href="https://github.com/DXL-robotlab/TGS-Planner/raw/refs/heads/ros1/docs/static/videos/tgs-field-trials.mp4">
+  <a href="https://github.com/GREAT-WHU/TGS-Planner/raw/refs/heads/ros1/docs/static/videos/tgs-field-trials.mp4">
     <picture>
       <source media="(prefers-reduced-motion: no-preference)" type="image/avif" srcset="docs/static/images/tgs-field-trials.avif">
       <img src="docs/static/images/tgs-field-trials.jpg" width="100%" alt="Unitree Go2 navigating stairs, ramps and narrow passages in four field trials with recorded onboard video, LiDAR scans, and paths. Download the full video.">
@@ -40,7 +40,7 @@ Live LiDAR scans help distinguish mapped steps from new low obstacles and reveal
 
 <p align="center">
   <strong>Unitree Go2 · Four field trials · 1:40</strong> &nbsp;·&nbsp;
-  <a href="https://github.com/DXL-robotlab/TGS-Planner/raw/refs/heads/ros1/docs/static/videos/tgs-field-trials.mp4">Download MP4 (1080p, 60 fps)</a>
+  <a href="https://github.com/GREAT-WHU/TGS-Planner/raw/refs/heads/ros1/docs/static/videos/tgs-field-trials.mp4">Download MP4 (1080p, 60 fps)</a>
 </p>
 
 The video shows four runs at 2× speed using onboard video, LiDAR scans, and paths recorded during each run (post-hoc time aligned).
@@ -54,7 +54,7 @@ Open [`docs/index.html`](docs/index.html) locally for playback controls and chap
 Run the following commands in Bash on Ubuntu. This branch includes ROS 1 Noetic, the standalone `.tgs` viewer, and optional quadruped profiles (see [Engineering setup](docs/ENGINEERING.md)).
 
 ```bash
-git clone --branch ros1 --filter=blob:none https://github.com/DXL-robotlab/TGS-Planner.git
+git clone --branch ros1 --filter=blob:none https://github.com/GREAT-WHU/TGS-Planner.git
 cd TGS-Planner
 sudo apt-get update
 sudo apt-get install -y build-essential cmake pkg-config libeigen3-dev zlib1g-dev
