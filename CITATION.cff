@@ -2,7 +2,7 @@ cff-version: 1.2.0
 title: "TGS-Planner: Trajectory-Guided Surface Mapping and Planning for Ground Robot Navigation in Multi-Level Environments"
 message: "If you use TGS-Planner in your research, please cite the paper below."
 type: software
-repository-code: "https://github.com/DXL-robotlab/TGS-Planner"
+repository-code: "https://github.com/GREAT-WHU/TGS-Planner"
 url: "https://arxiv.org/abs/2612.26670"
 authors:
   - family-names: Li
