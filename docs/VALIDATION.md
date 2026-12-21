@@ -30,7 +30,7 @@ Use the synthetic map for these tests because the expected landing heights and
 endpoints are specific to that example.
 
 On a Jetson AGX Orin running Ubuntu 24.04 and Jazzy, a separate check replayed
-531 frames exported from a [two-floor recording](https://github.com/DXL-robotlab/TGS-Planner/blob/ros1/docs/VALIDATION.md#two-floor-jetson-replay).
+531 frames exported from a [two-floor recording](https://github.com/GREAT-WHU/TGS-Planner/blob/ros1/docs/VALIDATION.md#two-floor-jetson-replay).
 The harness published map-frame XYZ and body odometry to the ROS 2 nodes using
 the recorded timestamps. It checked the returned timestamp and XYZ for every
 frame and counted 531 reference paths. At the default 5 cm threshold, two of
