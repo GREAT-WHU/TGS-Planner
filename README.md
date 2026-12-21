@@ -7,7 +7,7 @@
 **Xin Li**, **Xinlian Deng**, **Xingxing Li**, **Xiao Sun\***, and **Yuxuan Zhou**
 
 *School of Geodesy and Geomatics, Wuhan University, Wuhan 430070, China*  
-\*Corresponding Author: `sunxiao@whu.edu.cn`
+\*Corresponding Author: `xsun@whu.edu.cn`
 
 [![arXiv](https://img.shields.io/badge/arXiv-2612.26670-b31b1b?style=flat-square)](https://arxiv.org/abs/2612.26670)
 [![Field trials (1:40)](https://img.shields.io/badge/Field%20trials-1%3A40-0d9488?style=flat-square)](#field-trials)

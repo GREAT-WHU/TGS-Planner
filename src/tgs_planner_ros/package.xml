@@ -3,7 +3,7 @@
   <name>tgs_planner_ros</name>
   <version>0.3.0</version>
   <description>ROS 1 Noetic interface for TGS-Planner: multi-level global surface planner, drift-resilient prior-live traversability fusion, and offline rosbag benchmark.</description>
-  <maintainer email="sunxiao@whu.edu.cn">TGS-Planner Authors</maintainer>
+  <maintainer email="xsun@whu.edu.cn">TGS-Planner Authors</maintainer>
   <license>BSD-3-Clause</license>
   <buildtool_depend>catkin</buildtool_depend>
   <depend>tgs_core</depend>
